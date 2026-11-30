@@ -16,10 +16,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "VAULT_DEVICES", "class_name": "VaultDevices" },
-      { "name": "VAULT_ACCOUNTS", "class_name": "VaultAccount" }
+      { "name": "VAULT_ACCOUNTS", "class_name": "VaultAccount" },
+      { "name": "VAULT_CONNECTIONS", "class_name": "VaultConnections" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultDevices", "VaultAccount"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["VaultDevices", "VaultAccount"] },
+    { "tag": "v2", "new_sqlite_classes": ["VaultConnections"] }
+  ],
   "triggers": { "crons": ["0 6 * * *"] },
   "observability": {
     "enabled": true
