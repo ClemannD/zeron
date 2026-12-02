@@ -24,6 +24,7 @@ local CloudTray = require("@app/screens/chat/cloud_tray")
 local LinkNotice = require("@app/screens/chat/link_notice")
 local ReplyImages = require("@app/screens/chat/reply_images")
 local FileLinks = require("@app/screens/chat/file_links")
+local ForkPathLinks = require("@app/screens/chat/fork_path_links")
 local LinkChips = require("@app/screens/chat/link_chips")
 local LinkMenu = require("@app/screens/chat/link_menu")
 local boundary = require("@app/screens/shell/boundary")
@@ -1173,10 +1174,10 @@ M.Tab = ui.component(function(props: { tab: any }): Node
 		local panel: any = boundary.load("@app/screens/panel")
 		local home = home_session()
 		-- (A split's pane: focused, so its panel, where the file opens, shows.)
-		if split and r and not r.outside then
+		if split and ForkPathLinks.opens(r, s) --[[fork: outside files too]] then
 			route.open_session(chat)
 		end
-		if r and not r.outside and panel and panel.open_file and home then
+		if ForkPathLinks.opens(r, s) --[[fork: outside files too]] and panel and panel.open_file and home then
 			(panel.open_file :: any)(home, r.path, route.project:peek(), { line = r.line, column = r.column, end_line = r.end_line })
 		end
 	end

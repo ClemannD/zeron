@@ -638,6 +638,9 @@ local function bump(w: Workspace)
 end
 
 local function absolute(w: Workspace, path: string): string?
+	if string.sub(path, 1, 1) == "/" then
+		return path -- fork: a file outside the folder goes by its own path
+	end
 	return if w.target.root then `{w.target.root}/{path}` else nil
 end
 
@@ -734,6 +737,10 @@ end
 local function doc_from(w: Workspace, path: string, f: api.File): Doc
 	set_meta(w, path, { hash = f.hash, checkout = f.checkout, encoding = f.encoding, line_ending = f.line_ending, readonly = f.readonly })
 	local d: Doc = { path = path, state = "ready", size = f.size, absolute = absolute(w, path), status = M.git_of(w)[path] :: any }
+	-- Fork: a file outside the folder is only looked at (ds/file_viewer).
+	if f.readonly == "outsideWorkspace" then
+		d.readonly = true
+	end
 	if IMAGE[ext(path)] then
 		if f.here and w.target.root then
 			d.image = absolute(w, path)

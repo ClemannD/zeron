@@ -52,6 +52,8 @@ local MarkdownFind = require("@self/markdown_find")
 local AttachmentMentions = require("@self/attachment_mentions")
 local locale = require("@self/locale")
 local look = require("@self/look")
+-- Fork: paths in a reply's words, linked (ds/fork_path_runs).
+local ForkPathRuns = require("@self/fork_path_runs")
 
 -- A link's context menu entry (ds/links, ds/context_menu's).
 export type LinkEntry = Links.Entry
@@ -975,6 +977,7 @@ local TABLE_SHARE = 40
 -- read after it showed), so it's the same as if they'd been known first.
 -- Words with none of those links: built once.
 local function runs(list: { MarkdownRun }, style: { [string]: any }?, ctx: Ctx?, veil_id: string?): Node
+	list = ForkPathRuns.linked(list, if ctx then ctx.link_chip else nil) -- fork: ds/fork_path_runs
 	local asked = if ctx then ctx.link_chip else nil
 	if not asked then
 		return runs_now(list, style, ctx, veil_id)

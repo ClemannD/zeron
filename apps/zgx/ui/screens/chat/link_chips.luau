@@ -7,9 +7,11 @@
 
 local FileLinks = require("@app/screens/chat/file_links")
 local Invocations = require("@app/screens/chat/invocations")
+local ForkPathRuns = require("@ds/fork_path_runs")
+local ForkPathLinks = require("@app/screens/chat/fork_path_links")
 
 return function(session: () -> any?): (target: string) -> { file: boolean?, skill: string? }?
-	return function(target: string): { file: boolean?, skill: string? }?
+	local chip = function(target: string): { file: boolean?, skill: string? }?
 		local s = session()
 		local place: Invocations.Target? = if s and s.id then { chat = s.id, device = s.device } else nil
 		local skill = Invocations.skill_of(target, if s then s.harness else nil, place)
@@ -21,4 +23,8 @@ return function(session: () -> any?): (target: string) -> { file: boolean?, skil
 		end
 		return nil
 	end
+	-- Fork: paths in the reply's words, linked by the same session
+	-- (screens/chat/fork_path_links, ds/fork_path_runs).
+	ForkPathRuns.attach(chip, ForkPathLinks.resolver(session))
+	return chip
 end

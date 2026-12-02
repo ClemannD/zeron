@@ -270,4 +270,19 @@ function M.resolve(target: string, root: string?): Resolved?
 	return { path = path, line = line, column = column, end_line = end_line }
 end
 
+-- Fork: a target's path and line, by the same rules (`#L12`, `:12:5`,
+-- `:12-20`): its path, line, column, last line; false for a line 0 or a
+-- range backwards (screens/chat/fork_path_links).
+function M.location(target: string): (string | false, number?, number?, number?)
+	local p1, line1, column1, end1 = fragment(target)
+	if not p1 then
+		return false, nil, nil, nil
+	end
+	local p2, line2, column2, end2 = suffix(p1)
+	if not p2 then
+		return false, nil, nil, nil
+	end
+	return p2, line1 or line2, column1 or column2, if line1 then end1 else end2
+end
+
 return M

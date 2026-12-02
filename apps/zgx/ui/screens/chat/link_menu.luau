@@ -3,7 +3,7 @@
 --   a chat mentioned   Open, Copy link (its Zeron link, `zeron://open/…`)
 --   a file in its folder   Open, Reveal in Finder (the chat on this Mac),
 --                          Copy path (its whole path, on the chat's device)
---   a file outside it      Copy path
+--   a file outside it      Copy path; on this Mac (fork), Open and Reveal too
 -- Anything else that isn't a file (a `#section`, a link still arriving) has
 -- none: the message's own menu shows.
 --
@@ -12,6 +12,7 @@
 local ds = require("@ds")
 local Links = require("@ds/links")
 local FileLinks = require("@app/screens/chat/file_links")
+local ForkPathLinks = require("@app/screens/chat/fork_path_links")
 local sessions = require("@account/sessions")
 local files = require("@app/screens/files/api")
 
@@ -48,8 +49,23 @@ return function(open: (target: string) -> (), session: () -> any?): (target: str
 			return {}
 		end
 		local path = r.path
-		if r.outside then
+		if r.outside and not ForkPathLinks.here(s) then
 			return Links.file { path = path }
+		end
+		-- Fork: on this Mac, a file outside the folder opens (read-only)
+		-- and shows in Finder by its own path, as one inside does.
+		if r.outside and s then
+			return Links.file {
+				open = function()
+					open(target)
+				end,
+				reveal = function()
+					files.reveal({ chat = s.id, device = s.device, root = cwd }, path):after(function() end, function()
+						ds.toast.show { title = ui.t("files.workspace.not_revealed", { name = base_name(path) }), tone = "danger" }
+					end)
+				end,
+				path = path,
+			}
 		end
 		local here = s ~= nil and (s.device == nil or s.device == sessions.now:peek().here)
 		return Links.file {

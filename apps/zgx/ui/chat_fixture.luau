@@ -2003,8 +2003,8 @@ ui.command {
 -- a line, one outside the chat's folder, one on the web), in a chat whose
 -- folder is /work/atlas; what opens a file there noted (`open_file:`).
 local panel_stub: any = (require :: any)("@app/screens/panel")
-panel_stub.open_file = function(session: any, path: string)
-	note(`open_file:{if type(session) == "table" then session.id else session}:{path}`)
+panel_stub.open_file = function(session: any, path: string, _project: any?, at: any?)
+	note(`open_file:{if type(session) == "table" then session.id else session}:{path}{if type(at) == "table" and at.line then `@{at.line}` else ""}`)
 end
 -- The app taking web links (ds/links, as the shell sets it for "Open links
 -- in Zeron"): each link opened is noted, nothing else happens.
@@ -2071,6 +2071,40 @@ ui.command {
 			text = reply,
 			model = "Opus",
 			at = "Sep 8, 1:50 PM",
+			copy = reply,
+			blocks = { { id = "t", kind = "text", text = reply } },
+		}
+	end,
+}
+-- Fork: a reply naming files without links (screens/chat/fork_path_links):
+-- in code, in plain words, and a link to a home path, in a chat whose
+-- folder is /work/atlas. Only the files listed are on this Mac.
+ui.command {
+	id = "path_turn",
+	title = "A turn naming paths",
+	run = function()
+		local ForkPathLinks: any = (require :: any)("@app/screens/chat/fork_path_links")
+		local on_disk = {
+			["/work/atlas/src/lib.rs"] = "/work/atlas/src/lib.rs",
+			["/work/atlas/Makefile"] = "/work/atlas/Makefile",
+			["/tmp/out.log"] = "/tmp/out.log",
+			["~/notes.md"] = "/Users/me/notes.md",
+		}
+		ForkPathLinks.probe = function(path: string): string?
+			return on_disk[path]
+		end
+		ForkPathLinks.forget()
+		local s = table.clone(store.session:peek() or {})
+		s.cwd = "/work/atlas"
+		store.session:set(s)
+		local reply = "See `src/lib.rs:12` and `Makefile`, the log at /tmp/out.log, "
+			.. "not `missing.rs` or `src`. Notes: [my notes](~/notes.md)."
+		store.messages:push {
+			id = "pa1",
+			role = "assistant",
+			text = reply,
+			model = "Opus",
+			at = "Sep 8, 1:51 PM",
 			copy = reply,
 			blocks = { { id = "t", kind = "text", text = reply } },
 		}

@@ -202,12 +202,13 @@ test("a file link: Open, Reveal in Finder on this computer, Copy path", function
 	menu(app, 'role:link ~"chat.rs"')
 	pick(app, "Copy path")
 	expect(app:clipboard()).to_be("/work/atlas/src/chat.rs")
-	-- Outside the chat's folder: its path to copy, nothing to open.
+	-- Outside the chat's folder, on this Mac (fork): opened, shown in
+	-- Finder and copied by its own path.
 	menu(app, 'role:link "this one"')
 	expect(shows(app, "Copy path")).to_be(true)
-	expect(shows(app, "Open")).to_be(false)
-	expect(shows(app, "Reveal in Finder")).to_be(false)
-	shut(app)
+	expect(shows(app, "Open")).to_be(true)
+	pick(app, "Reveal in Finder")
+	expect(app:state("calls")).to_contain("reveal:s2:/work/atlas:/etc/hosts.conf")
 	-- On another device: no Finder to show it in.
 	app:command("session_on_box")
 	app:frames(10)
@@ -215,6 +216,12 @@ test("a file link: Open, Reveal in Finder on this computer, Copy path", function
 	expect(shows(app, "Open")).to_be(true)
 	expect(shows(app, "Reveal in Finder")).to_be(false)
 	expect(shows(app, "Copy path")).to_be(true)
+	shut(app)
+	-- (And outside its folder there, only its path to copy.)
+	menu(app, 'role:link "this one"')
+	expect(shows(app, "Copy path")).to_be(true)
+	expect(shows(app, "Open")).to_be(false)
+	expect(shows(app, "Reveal in Finder")).to_be(false)
 	expect(app:error()).to_be(nil)
 end)
 

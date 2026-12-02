@@ -80,6 +80,8 @@ export type Doc = {
 	error: string?,
 	-- Where it is on disk, for a copied path.
 	absolute: string?,
+	-- Fork: only looked at, not typed into (a file outside the folder).
+	readonly: boolean?,
 	-- Its text is what's on disk after a save found it changed there: the
 	-- editor keeps what was typed and asks which to keep, as it does when
 	-- the file changes under unsaved edits.
@@ -1554,13 +1556,14 @@ local function component(props: Props): Node
 
 	-- The code, in the editor.
 	local function code(language: string?, path: string): Node
+		local shown = doc_peek()
 		return CodeEditor {
 			value = text,
 			saved = base,
 			dirty = dirty,
 			commands = editor_commands,
 			language = language,
-			readonly = readonly,
+			readonly = readonly or (shown ~= nil and shown.readonly == true), -- fork: a doc may say it's read-only
 			wrap = wrap,
 			find_open = find_open,
 			status = true,
@@ -1703,8 +1706,9 @@ local function component(props: Props): Node
 						items = "center",
 						ui.column {
 							w_full = true,
-							-- (A theme number: max_w takes points.)
-							max_w = ui.theme.get("zeron.prose.measure") :: number?,
+							-- A file reads wider than a chat reply: its own cap,
+							-- not the transcript's `zeron.prose.measure` (660).
+							max_w = 920,
 							px = "$space.6",
 							py = "$space.5",
 							Markdown {

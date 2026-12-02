@@ -92,6 +92,7 @@ use zgx_script::{ScriptHost, Shared, Value};
 use crate::engine::{self, rpc};
 
 mod fork_artwork;
+mod fork_paths;
 
 /// Frames kept for scripts to catch up on.
 const KEPT: usize = 256;
@@ -170,6 +171,7 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
     files.git.borrow_mut().push(host.shared("files.git", files.git_value()));
     let f = files.clone();
     host.function("files.frames", move |arg| f.frames_since(&arg));
+    fork_paths::install(host); // fork: files/fork_paths.rs
     if !files.started.get() {
         files.started.set(true);
         let f = files.clone();
@@ -1052,8 +1054,10 @@ impl Files {
         if !self.is_local(target).await {
             return Err("That file is on another device".into());
         }
+        let path = match fork_paths::host_path(&text(arg.field("path"))) { Some(path) => path?, None => { // fork: files/fork_paths.rs
         let root = opt_text(target.field("root")).ok_or("This session's folder isn't known")?;
-        let path = inside(Path::new(&root), &text(arg.field("path")))?;
+        inside(Path::new(&root), &text(arg.field("path")))?
+        } };
         let opened = if reveal { reveal_in_finder(&path) } else { open::that_detached(&path) };
         opened.map_err(|error| error.to_string())?;
         Ok(Value::Nil)

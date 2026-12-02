@@ -20,6 +20,7 @@ local shared = require("@app/screens/chat/shared")
 local prefs = require("@app/screens/settings/prefs")
 local ReplyImages = require("@app/screens/chat/reply_images")
 local FileLinks = require("@app/screens/chat/file_links")
+local ForkPathLinks = require("@app/screens/chat/fork_path_links")
 local LinkChips = require("@app/screens/chat/link_chips")
 local LinkMenu = require("@app/screens/chat/link_menu")
 local Find = require("@app/screens/chat/find")
@@ -110,7 +111,7 @@ local function Session(id: Id?): Node
 		local r = FileLinks.resolve(target, if s then s.cwd else nil)
 		local panel: any = boundary.load("@app/screens/panel")
 		local id = which()
-		if r and not r.outside and panel and panel.open_file and id then
+		if ForkPathLinks.opens(r, s) --[[fork: outside files too]] and panel and panel.open_file and id then
 			-- (Its line too, for the files pane to go to.)
 			(panel.open_file :: any)(id, r.path, route.project:peek(), { line = r.line, column = r.column, end_line = r.end_line })
 		end
