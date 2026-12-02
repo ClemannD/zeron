@@ -105,10 +105,14 @@ final class CoreSessionSource: SessionSource {
         if let model = row?.modelLabel ?? row.flatMap({ defaultModel(for: $0)?.label }) ?? row?.harnessLabel {
             chips.append(ComposerChip(id: "model", title: model, symbol: nil, icon: BrandMarks.image(for: row?.harness ?? "claude-code", side: 13)))
         }
-        if let r = row?.reasoning, !r.isEmpty {
+        let model = row.flatMap { currentModel($0) }
+        // A chat on its model's default effort (no pick yet, or one just moved
+        // to another model or provider) still gets the chip, showing that
+        // default, so the effort can be changed mid-chat.
+        if let r = effort(row, model) {
             chips.append(ComposerChip(id: "effort", title: reasoningLabel(level: r), symbol: "gauge.with.dots.needle.67percent"))
         }
-        if let row, let model = currentModel(row) {
+        if let model {
             chips += ModelOptionChips.chips(options: model.options, picks: client.sessionConfig(chatId: chatId)?.modelOptions ?? [:])
         }
         if let pr = row?.pullRequest {
@@ -287,9 +291,10 @@ final class CoreSessionSource: SessionSource {
                 guard let self else { return done([]) }
                 Task { @MainActor in
                     let models = (try? await self.client.listModels(deviceId: self.hostDevice, harness: harness)) ?? fallbackModels(harness: harness)
-                    let levels = models.first { $0.id == row.model }?.reasoningLevels ?? models.first?.reasoningLevels ?? []
-                    done(levels.map { l in
-                        UIAction(title: reasoningLabel(level: l), state: l == row.reasoning ? .on : .off) { [weak self] _ in
+                    let model = row.model.flatMap { id in models.first { $0.id == id } } ?? models.first
+                    let current = self.effort(row, model)
+                    done((model?.reasoningLevels ?? []).map { l in
+                        UIAction(title: reasoningLabel(level: l), state: l == current ? .on : .off) { [weak self] _ in
                             self?.setConfig { $0.reasoning = l }
                         }
                     })
@@ -378,6 +383,14 @@ final class CoreSessionSource: SessionSource {
     /// provider.
     private func defaultModel(for row: SessionRow) -> ModelPickerRow? {
         models(for: row.harness ?? "claude-code").first.map { ModelPickerRow(id: $0.id, label: $0.label, detail: $0.description) }
+    }
+
+    /// The effort the chat runs: its own pick, else its model's default.
+    /// Nil when the model has no effort ladder.
+    private func effort(_ row: SessionRow?, _ model: ModelInfo?) -> String? {
+        if let r = row?.reasoning, !r.isEmpty { return r }
+        guard let model, !model.reasoningLevels.isEmpty else { return nil }
+        return model.defaultReasoning ?? model.reasoningLevels.first
     }
 
     /// The model the chat runs (its own, else the default), with its options.
