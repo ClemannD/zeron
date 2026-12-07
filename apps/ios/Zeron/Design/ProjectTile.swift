@@ -1,7 +1,5 @@
 import UIKit
 
-/// The desktop's project monogram: a rounded tile in the project's tone
-/// (fill @ 0.08, letter @ 0.85, mono medium) — `ui/src/shell/project_icon.rs`.
 enum ProjectTile {
     static func letter(_ name: String) -> String {
         String(name.trimmingCharacters(in: .whitespaces).first ?? "?").uppercased()
@@ -53,11 +51,9 @@ enum ProjectTile {
     }
 }
 
-/// The desktop's `git-branch.svg` (template).
 enum BranchIcon {
     static let image: UIImage? = UIImage(named: "tool-git-branch")
 
-    /// Rasterized at `side` points (buttons size images intrinsically).
     static func sized(_ side: CGFloat = 13) -> UIImage? {
         guard let image else { return nil }
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in

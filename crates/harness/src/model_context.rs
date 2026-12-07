@@ -1,4 +1,3 @@
-//! Credential bytes are hashed locally and never included in diagnostics or disk catalogs.
 use crate::{HarnessError, ModelContext};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -70,13 +69,6 @@ pub(crate) fn context(
         HarnessId::Pi => {
             vec![root("PI_CODING_AGENT_DIR", home.join(".pi/agent")).join("auth.json")]
         }
-        // Its file login (one Zeron signed it in to) and the method its
-        // settings choose: a sign-in is another account's catalog. (A
-        // Keychain login has no file to tell by.) Consumer OAuth token files
-        // (`antigravity-oauth-token` / `acp_token.json`) are hashed by stable
-        // account identity below so legacy→unified migration or in-place
-        // access_token refresh during model discovery never invalidates the
-        // in-flight discovery for the same Google account.
         HarnessId::Antigravity => match crate::acp::antigravity_home() {
             Ok(root) => {
                 let acp = root.join("antigravity-acp");
@@ -112,7 +104,6 @@ pub(crate) fn context(
         &mut hash,
         version.as_deref().unwrap_or("unknown").as_bytes(),
     );
-    // Unknown-version executables must still invalidate on replacement.
     if let Ok(metadata) = binary.metadata() {
         field(
             &mut hash,
@@ -133,16 +124,24 @@ pub(crate) fn context(
         HarnessId::Hermes => &["HERMES_", "OPENAI_", "ANTHROPIC_"],
         HarnessId::Pi => &["PI_", "OPENAI_", "ANTHROPIC_"],
         HarnessId::Devin => &["DEVIN_"],
-        HarnessId::Antigravity => &["GEMINI_", "GOOGLE_"],
+        HarnessId::Antigravity => &["GEMINI_", "GOOGLE_", "AGY_ACP_"],
         HarnessId::Cursor => &["CURSOR_"],
         HarnessId::Fx => &["FX_", "AI_GATEWAY_", "OPENAI_", "ANTHROPIC_"],
         _ => &[],
     };
+    let exact_env: &[&str] = match id {
+        HarnessId::Antigravity => &[
+            "ANTIGRAVITY_ACP_EXECUTABLE",
+            "ANTIGRAVITY_HARNESS_PATH",
+            "CLOUD_CODE_URL",
+        ],
+        _ => &[],
+    };
     let mut env: Vec<_> = std::env::vars_os()
         .filter(|(key, _)| {
-            prefixes
-                .iter()
-                .any(|prefix| key.to_string_lossy().starts_with(prefix))
+            let name = key.to_string_lossy();
+            prefixes.iter().any(|prefix| name.starts_with(prefix))
+                || exact_env.iter().any(|exact| name == *exact)
         })
         .collect();
     env.sort();
@@ -150,7 +149,6 @@ pub(crate) fn context(
         field(&mut hash, key.as_encoded_bytes());
         field(&mut hash, value.as_encoded_bytes());
     }
-    // A Cloud machine's credential keys for this agent (none elsewhere).
     crate::catalog_env::hash_into(&mut hash, id);
     Ok(ModelContext {
         hash: format!("{:x}", hash.finalize()),
@@ -169,9 +167,6 @@ fn hash_files<'a>(
 ) -> Result<(), HarnessError> {
     for path in files {
         field(hash, path.as_os_str().as_encoded_bytes());
-        // Some of these sit in the project (`opencode.json` up its tree), a
-        // repository anyone may have written: one that is a FIFO or a
-        // symlink to `/dev/zero` is refused, never read.
         match crate::bounded_file::read(path, MAX_HASHED_FILE) {
             Ok(bytes) => {
                 hash.update([1]);
@@ -192,10 +187,6 @@ fn hash_files<'a>(
     Ok(())
 }
 
-/// Hash Antigravity's consumer OAuth login by stable account identity
-/// (`refresh_token`) rather than volatile access_token/expiry bytes so
-/// legacy→unified migration and in-place token refreshes during model
-/// discovery never falsely invalidate an in-flight catalog refresh.
 fn hash_antigravity_oauth(hash: &mut Sha256, acp_dir: &Path) -> Result<(), HarnessError> {
     field(hash, b"antigravity-oauth-identity");
     let candidates = [
@@ -218,11 +209,14 @@ fn hash_antigravity_oauth(hash: &mut Sha256, acp_dir: &Path) -> Result<(), Harne
                         field(hash, rt.as_bytes());
                         return Ok(());
                     }
-                    let access = doc
-                        .pointer("/token/access_token")
-                        .or_else(|| doc.get("access_token"))
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty());
+                    fn non_expired(value: Option<&serde_json::Value>) -> Option<&str> {
+                        value
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty() && *s != "expired")
+                    }
+                    let access = non_expired(doc.pointer("/token/access_token"))
+                        .or_else(|| non_expired(doc.get("access_token")))
+                        .or_else(|| non_expired(doc.get("token")));
                     if let Some(at) = access {
                         hash.update([2]);
                         field(hash, b"at");
@@ -256,7 +250,6 @@ fn hash_antigravity_oauth(hash: &mut Sha256, acp_dir: &Path) -> Result<(), Harne
     Ok(())
 }
 
-/// The most of one config or credentials file hashed.
 const MAX_HASHED_FILE: u64 = 16 * 1024 * 1024;
 
 impl ModelContext {
@@ -301,7 +294,6 @@ mod tests {
         };
         let signed_out = key();
 
-        // Legacy acp_token.json only.
         std::fs::write(
             dir.path().join("acp_token.json"),
             r#"{"refresh_token":"1//acct-a","access_token":"ya29.old","client_id":"cid"}"#,
@@ -310,7 +302,6 @@ mod tests {
         let legacy_a = key();
         assert_ne!(legacy_a, signed_out);
 
-        // Migrated antigravity-oauth-token written alongside legacy file.
         std::fs::write(
             dir.path().join("antigravity-oauth-token"),
             r#"{"token":{"refresh_token":"1//acct-a","access_token":"expired","expiry":"2020-01-01T00:00:00Z"},"auth_method":"consumer"}"#,
@@ -318,7 +309,6 @@ mod tests {
         .unwrap();
         assert_eq!(key(), legacy_a, "migration must keep same account hash");
 
-        // In-place access_token refresh by unified CLI keeps the same hash.
         std::fs::write(
             dir.path().join("antigravity-oauth-token"),
             r#"{"token":{"refresh_token":"1//acct-a","access_token":"ya29.fresh","expiry":"2099-01-01T00:00:00Z"},"auth_method":"consumer"}"#,
@@ -326,7 +316,6 @@ mod tests {
         .unwrap();
         assert_eq!(key(), legacy_a, "access_token refresh must keep same hash");
 
-        // Switching to another Google account invalidates immediately.
         std::fs::write(
             dir.path().join("antigravity-oauth-token"),
             r#"{"token":{"refresh_token":"1//acct-b","access_token":"ya29.b","expiry":"2099-01-01T00:00:00Z"},"auth_method":"consumer"}"#,
@@ -334,14 +323,29 @@ mod tests {
         .unwrap();
         assert_ne!(key(), legacy_a, "different refresh_token must invalidate");
 
-        // Signing out (both files removed) returns to signed_out hash.
         std::fs::remove_file(dir.path().join("antigravity-oauth-token")).unwrap();
         std::fs::remove_file(dir.path().join("acp_token.json")).unwrap();
         assert_eq!(key(), signed_out);
+
+        std::fs::write(
+            dir.path().join("acp_token.json"),
+            r#"{"token":"ya29.legacy-only"}"#,
+        )
+        .unwrap();
+        let legacy_access = key();
+        assert_ne!(legacy_access, signed_out);
+        std::fs::write(
+            dir.path().join("antigravity-oauth-token"),
+            r#"{"token":{"access_token":"expired"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            key(),
+            legacy_access,
+            "expired sentinel in unified token must not shadow legacy token field"
+        );
     }
 
-    /// A project's `opencode.json` that is a symlink to `/dev/zero` or a
-    /// FIFO is hashed as unreadable at once, never read.
     #[cfg(unix)]
     #[test]
     fn a_config_that_is_a_device_or_a_fifo_is_not_read() {
@@ -350,7 +354,6 @@ mod tests {
         std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
         let fifo = dir.path().join("opencode.jsonc");
         let c_path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: a valid NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

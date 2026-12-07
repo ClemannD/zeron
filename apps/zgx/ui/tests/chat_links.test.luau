@@ -1,6 +1,3 @@
--- A transcript's file links, read as Zeron reads them (crates/ui
--- workspace_links.rs, its tests' cases): screens/chat/file_links `resolve`.
-
 local links = require("../screens/chat/file_links")
 local ROOT = "/work/comet"
 
@@ -129,11 +126,8 @@ test("a reply's file links and a prompt's mention open in the session's panel", 
 	expect(calls).to_contain("open_file:s2:src/main.rs@40")
 	expect(calls).to_contain("open_file:s2:src/chat.rs")
 	expect(calls).to_contain("open_file:s2:/etc/hosts.conf")
-	-- A web address written bare (here in bold) is a link too, the full
-	-- stop after it left out.
 	expect(app:has('role:link "https://github.com/zeronsh/example/pull/1"')).to_be(true)
 	expect(app:has('role:link "https://github.com/zeronsh/example/pull/1."')).to_be(false)
-	-- A chat mentioned opens that chat.
 	local _, before = string.gsub(app:state("calls"), "open:s1", "")
 	app:click('role:link ~"Long chat"')
 	app:frames(20)

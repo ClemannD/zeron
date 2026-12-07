@@ -77,6 +77,18 @@
     { "binding": "RELEASES", "bucket_name": "zeron-releases" },
     { "binding": "PRIVATE_RELEASES", "bucket_name": "zeron-private-releases" }
   ],
+  // Error reports from our apps (src/errors.ts, POST /telemetry/errors).
+  // Upstream's admin dashboard host isn't routed here; query with
+  // `npx wrangler d1 execute zeron-errors --remote -c wrangler.clemann.jsonc`.
+  "d1_databases": [
+    {
+      "binding": "ERRORS_DB",
+      "database_name": "zeron-errors",
+      "database_id": "e5025d32-7e62-4f04-9194-de6ea06d97f1",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [{ "name": "ERROR_INGEST", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } }],
   "vars": {
     // Engines send it as `client_id` on the sign-in page; must match their
     // ZERON_WORKOS_CLIENT_ID.
