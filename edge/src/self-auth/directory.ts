@@ -10,9 +10,11 @@
  * with the operator ADMIN_TOKEN (`POST /admin/auth/invites`).
  *
  * Refresh rotation: every refresh consumes its token and issues a successor.
- * Presenting a consumed token again within REUSE_GRACE_MS (a response lost in
- * flight, a retry) re-issues from it and invalidates the earlier successor;
- * any later reuse is treated as theft and revokes the whole session.
+ * Presenting the newest consumed token again while its successor is unused (a
+ * response lost in flight, a retry) re-issues from it and invalidates the
+ * earlier successor. There is no time limit on that retry: a laptop can send a
+ * refresh during a short wake from sleep and miss the reply, then retry hours
+ * later. Reusing any older token is treated as theft and revokes the session.
  *
  * Writes are tiny and rare (sign-ins, refreshes every ~10 min per device),
  * so a single instance is not a hotspot for a personal deployment.
@@ -38,7 +40,6 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 /** Long enough to copy a headless paste-code into a terminal. */
 const CODE_TTL_MS = 5 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
-const REUSE_GRACE_MS = 60 * 1000;
 const DEFAULT_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const RP_NAME = "Zeron";
 
@@ -478,14 +479,14 @@ export class AuthDirectory extends DurableObject<Env> {
     }
 
     if (token.used_at !== null) {
-      // Reuse. Within the grace window and only for the newest consumed
-      // token (its successor unused): a lost response — re-issue from it.
+      // Reuse. If this is the newest consumed token (its successor unused),
+      // the response was lost: re-issue from it.
       const successor = token.successor
         ? this.sql
             .exec<{ used_at: number | null }>("SELECT used_at FROM refresh_tokens WHERE hash = ?", token.successor)
             .toArray()[0]
         : undefined;
-      const retry = now - token.used_at <= REUSE_GRACE_MS && (!successor || successor.used_at === null);
+      const retry = !successor || successor.used_at === null;
       if (!retry) {
         console.warn("auth: refresh token reuse; revoking session", token.session_id);
         this.revokeSession(token.session_id, now);

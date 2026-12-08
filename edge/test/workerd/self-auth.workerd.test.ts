@@ -6,13 +6,14 @@
  * The directory is one DO (`auth1`) shared by every test in this file, so
  * the tests run in order: the first creates the first account.
  */
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { authenticate } from "../../src/auth";
 import { handleAuthRoute } from "../../src/auth-routes";
 import type { Env } from "../../src/env";
 import { handleUsernameRoute } from "../../src/card-routes";
 import { handleOnboardingRoute } from "../../src/onboarding-routes";
+import { AUTH_DIRECTORY_NAME } from "../../src/self-auth/directory";
 import { allowedRedirect, ensureDirectoryUser, handleSelfAuthRoute } from "../../src/self-auth/routes";
 import { createFakePasskey, type FakePasskey } from "./passkey-fake";
 
@@ -212,6 +213,25 @@ describe("self-hosted auth", () => {
     // Reusing `first` now (its successor was consumed) is theft: kill the session.
     expect((await refresh(first)).status).toBe(401);
     expect((await refresh(c.refreshToken)).status).toBe(401);
+  });
+
+  it("allows a retry of a lost refresh hours later, as a laptop waking from sleep does", async () => {
+    const { body } = await signIn(owner);
+    const session = await jsonOf<Exchange>(await exchange(codeOf(body.redirect!)));
+    const lost = await jsonOf<{ refreshToken: string }>(await refresh(session.refreshToken));
+    // The reply never arrived; the device retries a day later.
+    const stub = env.AUTH_DIRECTORY!.get(env.AUTH_DIRECTORY!.idFromName(AUTH_DIRECTORY_NAME));
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE refresh_tokens SET used_at = used_at - ? WHERE used_at IS NOT NULL", 24 * 3600_000);
+    });
+    const retry = await refresh(session.refreshToken);
+    expect(retry.status).toBe(200);
+    const next = await jsonOf<{ refreshToken: string }>(retry);
+    expect((await refresh(lost.refreshToken)).status).toBe(401);
+    const after = await jsonOf<{ refreshToken: string }>(await refresh(next.refreshToken));
+    // Once the chain has moved on, the old token is theft again.
+    expect((await refresh(session.refreshToken)).status).toBe(401);
+    expect((await refresh(after.refreshToken)).status).toBe(401);
   });
 
   it("invites a second user (admin token required) and the invite works once", async () => {
