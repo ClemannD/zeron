@@ -114,11 +114,102 @@ plutil -replace LSMinimumSystemVersion -string "13.0" "$PLIST"
 
 rsync -a --exclude '.zgx/' --exclude '/tests/' --exclude '.lock' --exclude '.DS_Store' \
   "$ROOT/apps/zgx/ui/" "$APP/Contents/Resources/ui/"
-rsync -a --exclude '.zgx/' --exclude '.DS_Store' \
+# Dot-named files stay out, matching the engine's plugin hashing
+# (crates/engine/src/plugins/files.rs).
+rsync -a --exclude '.*' \
   "$ROOT/apps/zgx/plugins-builtin/" "$APP/Contents/Resources/plugins-builtin/"
 for dir in "$APP/Contents/Resources/plugins-builtin/"*/; do
   cp "$ROOT/apps/zgx/plugins-sdk/zeron.luau" "$dir/zeron.luau"
 done
+# package-manifest.json, as scripts/package-zgx-macos.sh writes it: the engine
+# refuses built-in plugins without it. engine_version is the fork version the
+# engine reports (zeron_update::current_version), not the workspace's.
+ENGINE_BUILTINS_DIGEST="$("$ENGINE_BIN" --builtin-plugins-digest | tr -d '\r\n')"
+[[ "$ENGINE_BUILTINS_DIGEST" =~ ^[0-9a-f]{64}$ ]] ||
+  die "$ENGINE_BIN didn't report a valid --builtin-plugins-digest (got '$ENGINE_BUILTINS_DIGEST')"
+json_files_array() {
+  local base="$1"
+  local first=1
+  printf '['
+  while IFS= read -r rel; do
+    [[ -n "$rel" ]] || continue
+    local esc="${rel//\\/\\\\}"
+    esc="${esc//\"/\\\"}"
+    if [[ "$first" -eq 0 ]]; then printf ', '; fi
+    first=0
+    printf '"%s"' "$esc"
+  done < <(cd "$base" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+  printf ']'
+}
+json_files_sha256_object() {
+  local base="$1"
+  local first=1
+  printf '{'
+  while IFS= read -r rel; do
+    [[ -n "$rel" ]] || continue
+    local esc="${rel//\\/\\\\}"
+    esc="${esc//\"/\\\"}"
+    local digest
+    digest="$(shasum -a 256 "$base/$rel" | awk '{print $1}')"
+    if [[ "$first" -eq 0 ]]; then printf ', '; fi
+    first=0
+    printf '"%s": "%s"' "$esc" "$digest"
+  done < <(cd "$base" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+  printf '}'
+}
+{
+  printf '{\n  "engine_version": "%s",\n  "ui": ' "$APP_VERSION"
+  json_files_array "$APP/Contents/Resources/ui"
+  printf ',\n  "ui_sha256": '
+  json_files_sha256_object "$APP/Contents/Resources/ui"
+  printf ',\n  "builtins": {\n'
+  first_plugin=1
+  for dir in "$APP/Contents/Resources/plugins-builtin/"*/; do
+    name="$(basename "$dir")"
+    if [[ "$first_plugin" -eq 0 ]]; then printf ',\n'; fi
+    first_plugin=0
+    printf '    "%s": ' "$name"
+    json_files_array "$dir"
+  done
+  printf '\n  },\n  "builtins_sha256": {\n'
+  first_plugin=1
+  for dir in "$APP/Contents/Resources/plugins-builtin/"*/; do
+    name="$(basename "$dir")"
+    if [[ "$first_plugin" -eq 0 ]]; then printf ',\n'; fi
+    first_plugin=0
+    printf '    "%s": ' "$name"
+    json_files_sha256_object "$dir"
+  done
+  printf '\n  }\n}\n'
+} >"$APP/Contents/Resources/package-manifest.json"
+command -v python3 >/dev/null 2>&1 ||
+  die "python3 is required to verify staged built-in plugins digest against $ENGINE_BIN"
+STAGED_BUILTINS_DIGEST="$(python3 - "$APP/Contents/Resources/package-manifest.json" <<'PY'
+import hashlib, json, struct, sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+  manifest = json.load(fh)
+builtins_sha = manifest.get("builtins_sha256") or {}
+h = hashlib.sha256()
+h.update(b"zeron-builtins-v1\n")
+for plugin_id in sorted(builtins_sha.keys(), key=lambda s: s.encode("utf-8")):
+  files = builtins_sha[plugin_id]
+  pid_b = plugin_id.encode("utf-8")
+  for rel_path in sorted(files.keys(), key=lambda s: s.encode("utf-8")):
+      rel_b = rel_path.encode("utf-8")
+      dig_b = str(files[rel_path]).lower().encode("utf-8")
+      h.update(struct.pack("<Q", len(pid_b)))
+      h.update(pid_b)
+      h.update(struct.pack("<Q", len(rel_b)))
+      h.update(rel_b)
+      h.update(struct.pack("<Q", len(dig_b)))
+      h.update(dig_b)
+print(h.hexdigest())
+PY
+)"
+if [[ "$STAGED_BUILTINS_DIGEST" != "$ENGINE_BUILTINS_DIGEST" ]]; then
+  die "built-in plugins digest mismatch: $ENGINE_BIN embeds $ENGINE_BUILTINS_DIGEST, but staged package-manifest.json hashes to $STAGED_BUILTINS_DIGEST; supply a matching ZGX_ENGINE or rebuild zeron-engine from this checkout"
+fi
+
 mkdir -p "$APP/Contents/Resources/licenses/fonts"
 cp "$ROOT/assets/fonts/licenses/"* "$ROOT/apps/zgx/fonts/"*-OFL.txt "$APP/Contents/Resources/licenses/fonts/"
 cp "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/LICENSE" "$APP/Contents/Resources/licenses/"

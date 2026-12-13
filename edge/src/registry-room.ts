@@ -15,6 +15,7 @@ import { RUNNER_DROP_PATH, type RunnerDrop } from "./runner-revocation";
 import { AUTH_USER_HEADER, RUNNER_ACCOUNT_HEADER, RUNNER_DEVICE_HEADER, apnsConfig, type Env } from "./env";
 import { isDeadToken, sendApns, type ApnsEnvironment } from "./apns";
 import { WriteMeter } from "./write-meter";
+import { isPurged, PURGE_INVENTORY_PATH, PURGE_PATH, purgedResponse, wipeRoom } from "./room-purge";
 import {
   apnsPayload,
   chatForNotification,
@@ -371,6 +372,25 @@ export class RegistryRoom implements DurableObject {
     if (runner !== undefined && !["/ws", "/rows", "/push"].includes(url.pathname)) {
       return json({ error: "forbidden" }, 403);
     }
+    if (isPurged(this.ctx.storage.sql)) {
+      if (url.pathname === PURGE_INVENTORY_PATH) return json({ purged: true, chats: [], devices: [] });
+      return url.pathname === PURGE_PATH ? json({ ok: true }) : purgedResponse();
+    }
+
+    if (url.pathname === PURGE_INVENTORY_PATH && request.method === "GET") {
+      const ids = (kind: string): string[] =>
+        [...this.sql.exec("SELECT id FROM rows WHERE kind = ?", kind)].map((r) => r.id as string);
+      return json({ purged: false, chats: ids("chats"), devices: ids("devices") });
+    }
+
+    if (url.pathname === PURGE_PATH && request.method === "POST") {
+      await this.env.BLOBS.delete(`backup/registry/${this.ctx.id.toString()}/latest.json`);
+      await wipeRoom(this.ctx);
+      this.presence.clear();
+      this.unflushedOutcomes.clear();
+      this.flushAt = undefined;
+      return json({ ok: true });
+    }
 
     if (url.pathname === "/ws") {
       const device = runner ?? url.searchParams.get("device") ?? "";
@@ -556,6 +576,10 @@ export class RegistryRoom implements DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
+    if (isPurged(this.ctx.storage.sql)) {
+      ws.close(4410, "account deleted");
+      return;
+    }
     if (typeof message !== "string") {
       ws.close(1003, "text frames only");
       return;
@@ -887,6 +911,7 @@ export class RegistryRoom implements DurableObject {
   /** The flush, a due Live Activity sweep, and once a day the tombstone GC +
    * R2 backup of the table. */
   async alarm(): Promise<void> {
+    if (isPurged(this.ctx.storage.sql)) return;
     this.flushBookkeeping();
     const sweepAt = Number(this.getMeta("sweepAt") ?? "0");
     if (sweepAt > 0 && sweepAt <= Date.now()) {

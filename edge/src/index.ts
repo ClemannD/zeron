@@ -76,7 +76,7 @@
 import { authenticate } from "./auth";
 import { chatRoute } from "./chat-route";
 import { dialDeviceRoom } from "./device-link";
-import { deviceParam, forward } from "./forward";
+import { deviceParam, forward, isRegistryRowsSafeToRetry } from "./forward";
 import { handleAuthRoute } from "./auth-routes";
 import { AuthDirectory } from "./self-auth/directory";
 import { ensureDirectoryUser, handleSelfAuthRoute } from "./self-auth/routes";
@@ -95,6 +95,7 @@ import { ChatRoom } from "./chat-room";
 import { CloudAccount } from "./cloud/cloud-account";
 import { CloudIndex } from "./cloud/cloud-index";
 import { DeleteWorkflow, ProvisionWorkflow, SleepWorkflow, WakeWorkflow } from "./cloud/workflows";
+import { AccountPurgeWorkflow } from "./account-purge";
 import {
   autoWakeCloudDevice,
   handleBillingPublicRoute,
@@ -102,6 +103,7 @@ import {
   handleRunnerPublicRoute
 } from "./cloud/routes";
 import { handleAdminRoute, runCloudCron } from "./cloud/billing";
+import { cleanupExpiredMcpLoginStates } from "./admin-auth";
 import { sandboxProvider } from "./cloud/providers";
 import { FakeProvider } from "./cloud/providers/fake";
 import { handleAttachmentBlob, handleToolSidecarBlob } from "./attachment-blobs";
@@ -113,7 +115,9 @@ import { handlePluginKeyRoute } from "./plugin-keys";
 import { handleVaultRoute } from "./vault-routes";
 import { handleUserDirectoryRoute, UserDirectory } from "./user-directory";
 import { handleAdminDashboard, isAdminHost } from "./admin-ui";
-import { captureWorkerError, handleErrorIngest, runErrorRetentionCron } from "./errors";
+import { handlePublicPagesHost, isPublicPagesHost } from "./public-pages";
+import { PrReviewer } from "./pr-reviewer-do";
+import { captureWorkerError, handleErrorIngest, runErrorRetentionCron, withEdgeFetchErrorHandling } from "./errors";
 import installSh from "./install.sh";
 
 export {
@@ -125,9 +129,10 @@ export {
   CloudAccount,
   CloudIndex,
   AuthDirectory,
-  UserDirectory
+  UserDirectory,
+  PrReviewer
 };
-export { ProvisionWorkflow, WakeWorkflow, SleepWorkflow, DeleteWorkflow };
+export { ProvisionWorkflow, WakeWorkflow, SleepWorkflow, DeleteWorkflow, AccountPurgeWorkflow };
 
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -150,6 +155,9 @@ const json = (value: unknown, status = 200): Response =>
 const routeFetch = async (request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> => {
     if (isAdminHost(url)) {
       return handleAdminDashboard(request, env, url);
+    }
+    if (isPublicPagesHost(url)) {
+      return handlePublicPagesHost(request, env, url);
     }
 
     const parts = url.pathname.split("/").filter(Boolean);
@@ -178,7 +186,7 @@ const routeFetch = async (request: Request, env: Env, ctx: ExecutionContext, url
 
     const selfRouted = await handleSelfAuthRoute(request, env, url);
     if (selfRouted) return selfRouted;
-    const authRouted = await handleAuthRoute(request, env, url);
+    const authRouted = await handleAuthRoute(request, env, url, ctx);
     if (authRouted) return authRouted;
 
     const adminRouted = await handleAdminRoute(request, env, url);
@@ -313,7 +321,12 @@ const routeFetch = async (request: Request, env: Env, ctx: ExecutionContext, url
         return forward(env.REGISTRY_ROOMS, room, request, auth, "/stats", "");
       }
       if (parts[2] === "rows" && request.method === "GET") {
-        return forward(env.REGISTRY_ROOMS, room, request, auth, "/rows", url.search);
+        // `beat=1` mutates device presence and runner polls increment persisted
+        // full-view recovery attempts inside RegistryRoom, so neither may retry
+        // automatically or advertise client-side replay on a lost response.
+        return forward(env.REGISTRY_ROOMS, room, request, auth, "/rows", url.search, undefined, undefined, undefined, {
+          safeToRetry: isRegistryRowsSafeToRetry(url, auth)
+        });
       }
       if (parts[2] === "push" && request.method === "POST") {
         return forward(env.REGISTRY_ROOMS, room, request, auth, "/push", url.search);
@@ -379,20 +392,7 @@ const routeFetch = async (request: Request, env: Env, ctx: ExecutionContext, url
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    try {
-      return await routeFetch(request, env, ctx, url);
-    } catch (err) {
-      console.error("edge: unhandled fetch exception", request.method, url.pathname, String(err));
-      ctx.waitUntil(
-        captureWorkerError(env, err, {
-          handler: "fetch",
-          method: request.method,
-          path: url.pathname,
-          host: url.hostname
-        })
-      );
-      return json({ error: "internal_error" }, 500);
-    }
+    return withEdgeFetchErrorHandling(request, env, ctx, url, () => routeFetch(request, env, ctx, url));
   },
 
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
@@ -405,6 +405,10 @@ export default {
         runErrorRetentionCron(env, controller.scheduledTime).catch((err) => {
           console.error("edge: error retention cron failed", String(err));
           return captureWorkerError(env, err, { handler: "scheduled", path: "cron:error-retention" });
+        }),
+        cleanupExpiredMcpLoginStates(env, controller.scheduledTime).catch((err) => {
+          console.error("edge: mcp login state cleanup failed", String(err));
+          return captureWorkerError(env, err, { handler: "scheduled", path: "cron:mcp-login-state-cleanup" });
         })
       ])
     );

@@ -255,6 +255,18 @@ impl TurnControl {
         self.processes.woke().await;
     }
 
+    pub fn watch_wakes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.processes.watch_wakes()
+    }
+
+    pub fn set_wake_pending(&self, pending: Option<bool>) {
+        self.processes.set_wake_pending(pending);
+    }
+
+    pub fn take_wake_pending(&self) -> Option<bool> {
+        self.processes.take_wake_pending()
+    }
+
     pub fn mark_awaited(
         &self,
         ids: &[String],
@@ -309,8 +321,10 @@ pub struct ModelCatalog {
 #[derive(Clone, Debug)]
 pub struct ModelContext {
     pub hash: String,
+    pub sample_fingerprint: Option<String>,
     pub binary_path: std::path::PathBuf,
     pub binary_version: Option<String>,
+    pub cacheable: bool,
 }
 
 #[async_trait]
@@ -368,6 +382,12 @@ pub trait Harness: Send + Sync {
     fn model_context(&self) -> Result<Option<ModelContext>, HarnessError> {
         Ok(None)
     }
+    async fn resolve_model_context(
+        &self,
+        _budget: std::time::Duration,
+    ) -> Result<Option<ModelContext>, HarnessError> {
+        self.model_context()
+    }
     fn fallback_models(&self) -> Vec<Model> {
         Vec::new()
     }
@@ -376,6 +396,16 @@ pub trait Harness: Send + Sync {
             models,
             source: "live",
         })
+    }
+    async fn model_catalog_with_context(
+        &self,
+        force: bool,
+        _context: Option<&ModelContext>,
+    ) -> Result<ModelCatalog, HarnessError> {
+        self.model_catalog(force).await
+    }
+    async fn model_catalog_uncached(&self) -> Result<ModelCatalog, HarnessError> {
+        self.model_catalog(true).await
     }
     async fn commands(&self) -> Result<Vec<SlashCommand>, HarnessError> {
         Ok(Vec::new())
@@ -459,13 +489,16 @@ pub mod codex;
 pub mod agent_ports;
 pub mod cursor;
 pub(crate) mod executable;
+pub fn binary_version(path: &std::path::Path) -> Option<String> {
+    executable::binary_version(path).map(|v| v.to_string())
+}
 pub mod install;
 pub(crate) mod jsonl_tail;
 pub(crate) mod jsonrpc;
 pub(crate) mod lossy_lines;
 pub mod mock;
 pub mod muse;
-mod model_context;
+pub mod model_context;
 pub mod opencode;
 pub mod pi;
 pub mod process;

@@ -51,7 +51,11 @@
       { "name": "AUTH_DIRECTORY", "class_name": "AuthDirectory" },
       // users1 — usernames, onboarding, member cards (user-directory.ts).
       // Fed from AUTH_DIRECTORY, not WorkOS webhooks (ensureDirectoryUser).
-      { "name": "USER_DIRECTORY", "class_name": "UserDirectory" }
+      { "name": "USER_DIRECTORY", "class_name": "UserDirectory" },
+      // rev/{reviewId} — upstream's PR review DO (pr-reviewer-do.ts). Bound
+      // because the class is exported; the admin dashboard that uses it is
+      // WorkOS-only and not routed here.
+      { "name": "PR_REVIEWERS", "class_name": "PrReviewer" }
     ]
   },
   "migrations": [
@@ -62,13 +66,16 @@
     { "tag": "v5", "new_sqlite_classes": ["CloudAccount", "CloudIndex"] },
     { "tag": "self-auth-v1", "new_sqlite_classes": ["AuthDirectory"] },
     // Upstream's v6, appended after ours.
-    { "tag": "v6", "new_sqlite_classes": ["UserDirectory"] }
+    { "tag": "v6", "new_sqlite_classes": ["UserDirectory"] },
+    { "tag": "v7", "new_sqlite_classes": ["PrReviewer"] }
   ],
   "workflows": [
     { "name": "zeron-cloud-provision", "binding": "CLOUD_PROVISION", "class_name": "ProvisionWorkflow" },
     { "name": "zeron-cloud-wake", "binding": "CLOUD_WAKE", "class_name": "WakeWorkflow" },
     { "name": "zeron-cloud-sleep", "binding": "CLOUD_SLEEP", "class_name": "SleepWorkflow" },
-    { "name": "zeron-cloud-delete", "binding": "CLOUD_DELETE", "class_name": "DeleteWorkflow" }
+    { "name": "zeron-cloud-delete", "binding": "CLOUD_DELETE", "class_name": "DeleteWorkflow" },
+    // Upstream's account deletion purge (src/account-purge.ts).
+    { "name": "zeron-account-purge", "binding": "ACCOUNT_PURGE", "class_name": "AccountPurgeWorkflow" }
   ],
   "services": [{ "binding": "VAULT", "service": "zeron-vault", "entrypoint": "VaultApi" }],
   "triggers": { "crons": ["17 * * * *"] },
