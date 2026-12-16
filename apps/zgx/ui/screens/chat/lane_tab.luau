@@ -837,6 +837,9 @@ local function composer(chat: string, view: any, name: string, focus: State<numb
 			end)
 		end,
 		tray = tray,
+		tray_chat = function(): string
+			return chat
+		end,
 	}
 end
 

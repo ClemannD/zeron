@@ -359,7 +359,7 @@ local function y_of_id(app: any, id: string): number?
 end
 
 local function steer(app: any, watch: string?): ({ number }, number?)
-	app:click('role:button "Open Queued"')
+	expect(app:has('role:tab "Fold Queued"')).to_be(true)
 	settle(app)
 	app:hover('role:listitem "1. Queued words"')
 	settle(app)

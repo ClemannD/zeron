@@ -591,7 +591,7 @@ local function in_deck(what: string): string
 end
 
 local function open_deck(app: any)
-	app:click('role:button "Open Alerts"')
+	app:click(if app:has('role:tab "Fold Queued"') then 'role:tab "Open Alerts"' else 'role:button "Open Alerts"')
 	app:wait("#never-shown", { timeout_ms = 320 })
 	app:frames(10)
 end
@@ -1113,9 +1113,7 @@ local function sent(app: any, words: string): boolean
 end
 
 local function open_queue(app: any)
-	if app:has('role:button "Open Queued"') then
-		app:click('role:button "Open Queued"')
-	else
+	if not app:has('role:tab "Fold Queued"') then
 		app:click('role:tab "Open Queued"')
 	end
 	app:wait("#never-shown", { timeout_ms = 320 })
@@ -1149,7 +1147,7 @@ end
 local function wake_refused(app: any, words: string)
 	send_to(app, words)
 	app:command("send_fails")
-	app:click('role:button "Open Alerts"')
+	app:click('role:tab "Open Alerts"')
 	app:frames(30)
 	app:click(`{size("Extra large")} >> role:button "Wake here"`)
 	app:frames(60)
@@ -1248,6 +1246,8 @@ test("a held message can be let go, and then nothing sends", function()
 	local app = on_cloud("blocked")
 	send_to(app, "Never mind")
 	open_queue(app)
+	app:hover('role:listitem ~"Never mind"')
+	app:frames(20)
 	app:click('role:listitem ~"Never mind" >> role:button "Remove"')
 	app:frames(30)
 	app:click('role:button "Open Alerts"')
@@ -1316,7 +1316,7 @@ test("a message queued long ago is said before its machine wakes and sends it", 
 	local app = on_cloud("sleeping")
 	app:command("queue_old")
 	app:frames(30)
-	expect(app:has('role:button "Open Alerts"')).to_be(true)
+	expect(app:has('role:tab "Fold Queued"')).to_be(true)
 	open_deck(app)
 	expect(showing(app, in_deck('~"A queued message sends when it wakes"'))).to_be(true)
 	expect(showing(app, in_deck('role:listitem ~"Queued 3 days ago"'))).to_be(true)

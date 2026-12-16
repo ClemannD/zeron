@@ -1106,6 +1106,9 @@ local function Composer(): Node
 			open_model = shared.open_model,
 			model_open = model_open,
 			tray = TRAY,
+			tray_chat = function(): string
+				return session_id:get() or ""
+			end,
 			aside = function(): number?
 				return shared.pill_width_of("jump", shared.at_foot:get()):get()
 			end,

@@ -84,6 +84,7 @@ export type Props = {
 	on_open_task: ((id: string) -> ())?,
 	on_answer_task: ((task: string, answer: string) -> ())?,
 	open: State<Tray?>?,
+	chat: (() -> string)?,
 	narrow: (() -> boolean)?,
 	alerts: State<{ Alert }>?,
 	on_alert_action: ((id: string) -> ())?,
@@ -119,6 +120,8 @@ local function step_ring(size: number, doing: boolean): Node
 end
 
 local SEEN = ui.state("composer_tray_heights", {} :: { [string]: number })
+
+local FOLDED = ui.state("composer_tray_folded", {} :: { [string]: { [string]: boolean } })
 
 local FADE_DEPTH = 16
 
@@ -222,7 +225,7 @@ local PILL_PAIR_GAP = 8
 M.PILL_PAIR_GAP = PILL_PAIR_GAP
 M.PILL_H, M.PILL_GAP = PILL_H, 6
 
-local function deck(tabs: { Tab }, open: State<Tray?>, geometry: { [string]: number }, narrow: () -> boolean, aside: (() -> number?)?, on_pill_width: ((w: number?) -> ())?): (Node, Node)
+local function deck(tabs: { Tab }, open: State<Tray?>, choose: (Tray?) -> (), geometry: { [string]: number }, narrow: () -> boolean, aside: (() -> number?)?, on_pill_width: ((w: number?) -> ())?): (Node, Node)
 	local inset, tab_h, gap = geometry.inset, geometry.tab, geometry.tab_gap
 	local function present(): { Tab }
 		local out: { Tab } = {}
@@ -318,7 +321,7 @@ local function deck(tabs: { Tab }, open: State<Tray?>, geometry: { [string]: num
 						end,
 					},
 					on_click = function()
-						open:set(if open:peek() == id then nil else id)
+						choose(if open:peek() == id then nil else id)
 					end,
 					ui.div {
 						w = 18,
@@ -407,7 +410,7 @@ local function deck(tabs: { Tab }, open: State<Tray?>, geometry: { [string]: num
 		h_full = true,
 		cursor = "pointer",
 		on_click = function()
-			open:set(nil)
+			choose(nil)
 		end,
 	}
 	local trail: { Child } = {}
@@ -435,7 +438,7 @@ local function deck(tabs: { Tab }, open: State<Tray?>, geometry: { [string]: num
 		active = { bg = "$pressed", color = "$text.secondary" },
 		focus = control.ring,
 		on_click = function()
-			open:set(nil)
+			choose(nil)
 		end,
 		Icon { name = "alt-arrow-down", size = 14 },
 	}
@@ -542,7 +545,7 @@ local function deck(tabs: { Tab }, open: State<Tray?>, geometry: { [string]: num
 					return locale.s("ds.composer_dock.open", { title = locale.s(title_key()) })
 				end,
 				on_click = function()
-					open:set(id)
+					choose(id)
 				end,
 				if tone
 					then ui.div {
@@ -599,7 +602,7 @@ local function deck(tabs: { Tab }, open: State<Tray?>, geometry: { [string]: num
 			focus = control.ring,
 			label = locale.t("ds.composer_dock.open_all"),
 			on_click = function()
-				open:set(current())
+				choose(current())
 			end,
 			Icon { name = "alt-arrow-up", size = 14 },
 		})
@@ -1464,7 +1467,7 @@ local function finished_row(count: () -> number, open: () -> boolean, on_click: 
 	}
 end
 
-local function build(props: Props): ({ Tab }, State<Tray?>, { [string]: number }, () -> boolean)
+local function build(props: Props): ({ Tab }, State<Tray?>, (Tray?) -> (), { [string]: number }, () -> boolean)
 	local geometry = {
 		inset = n("zeron.composer.deck.inset", 10),
 		tab = n("zeron.composer.deck.tab", 30),
@@ -1505,16 +1508,88 @@ local function build(props: Props): ({ Tab }, State<Tray?>, { [string]: number }
 		end
 		return true
 	end
+	local function has_running(agents: boolean): boolean
+		if props.tasks then
+			for _, t in props.tasks:get() do
+				if (t.kind == "agent") == agents and not t.ended then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local function gone(id: Tray): boolean
+		if id == "queue" then
+			return not has_queue()
+		elseif id == "todos" then
+			return not has_todos() or (all_done() and not live())
+		elseif id == "alerts" then
+			return props.alerts == nil or not loud_in(props.alerts:get())
+		end
+		return not has(id)
+	end
+	-- Subagents, Queued and Running open by themselves, in this order; the first two also replace a Running that did.
+	-- Folding them holds for that chat until the tray is opened there again.
+	local chat = props.chat
+	local self_opened = false
+	local seen_chat: string? = nil
+	local SELF_OPENING: { Tray } = { "agents", "queue", "tasks" }
+	local function active(id: Tray): boolean
+		if id == "queue" then
+			return has_queue()
+		end
+		return has_running(id == "agents")
+	end
+	local function self_opening(folded: { [string]: boolean }?): Tray?
+		for _, id in SELF_OPENING do
+			if active(id) and not (folded and folded[id]) then
+				return id
+			end
+		end
+		return nil
+	end
+	local function choose(id: Tray?)
+		self_opened = false
+		if chat and not id then
+			local key = chat()
+			local folded = table.clone(FOLDED:peek()[key] or {})
+			for _, tray in SELF_OPENING do
+				if active(tray) then
+					folded[tray] = true
+				end
+			end
+			FOLDED:set_key(key, folded)
+		end
+		open:set(id)
+		if chat and id then
+			FOLDED:set_key(chat(), nil)
+		end
+	end
 	ui.effect(function()
 		local now = open:get()
-		if now == "queue" and not has_queue() then
-			open:set(nil)
-		elseif now == "todos" and (not has_todos() or (all_done() and not live())) then
-			open:set(nil)
-		elseif (now == "tasks" or now == "agents") and not has(now) then
-			open:set(nil)
-		elseif now == "alerts" and (props.alerts == nil or not loud_in(props.alerts:get())) then
-			open:set(nil)
+		if chat then
+			local key = chat()
+			local folded = FOLDED:get()[key]
+			if key ~= seen_chat then
+				seen_chat = key
+				self_opened = true
+				if (now and table.find(SELF_OPENING, now)) or (folded and next(folded)) then
+					now = nil
+				end
+				now = self_opening(folded) or now
+			end
+			if now and (gone(now) or (self_opened and table.find(SELF_OPENING, now) and not active(now))) then
+				now = nil
+			end
+			if not now or (now == "tasks" and self_opened) then
+				now = self_opening(folded)
+				self_opened = now ~= nil
+			end
+		elseif now and gone(now) then
+			now = nil
+		end
+		if now ~= open:peek() then
+			open:set(now)
 		end
 	end)
 
@@ -1985,12 +2060,12 @@ local function build(props: Props): ({ Tab }, State<Tray?>, { [string]: number }
 		})
 	end
 
-	return tabs, open, geometry, narrow
+	return tabs, open, choose, geometry, narrow
 end
 
 function M.parts(props: Props): (Node, Node)
-	local tabs, open, geometry, narrow = build(props)
-	return deck(tabs, open, geometry, narrow, props.aside, props.on_pill_width)
+	local tabs, open, choose, geometry, narrow = build(props)
+	return deck(tabs, open, choose, geometry, narrow, props.aside, props.on_pill_width)
 end
 
 M.Dock = ui.component(function(props: Props): Node
