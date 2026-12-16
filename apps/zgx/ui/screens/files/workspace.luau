@@ -634,15 +634,19 @@ local function set_meta(w: Workspace, path: string, m: Meta)
 	w.kept:set_key({ "meta", path }, table.clone(m))
 end
 
+-- Fork: pictures that changed on disk while shown. The image cache is keyed
+-- by path, so these load from a copy named by content hash instead.
+local repainted: { [string]: boolean } = {}
+
 local function doc_from(w: Workspace, path: string, f: api.File): Doc
 	set_meta(w, path, { hash = f.hash, checkout = f.checkout, encoding = f.encoding, line_ending = f.line_ending, readonly = f.readonly })
-	local d: Doc = { path = path, state = "ready", size = f.size, absolute = absolute(w, path), status = M.git_of(w)[path] :: any }
+	local d: Doc = { path = path, state = "ready", hash = f.hash, size = f.size, absolute = absolute(w, path), status = M.git_of(w)[path] :: any }
 	-- Fork: a file outside the folder is only looked at (ds/file_viewer).
 	if f.readonly == "outsideWorkspace" then
 		d.readonly = true
 	end
 	if IMAGE[ext(path)] then
-		if f.here and w.target.root then
+		if f.here and w.target.root and not repainted[`{w.key}\0{path}`] then
 			d.image = absolute(w, path)
 		else
 			d.state = "loading"
@@ -729,6 +733,14 @@ function M.open(v: View, path: string?)
 	end)
 end
 
+local function removed(v: View, d: Doc)
+	if v.w.dirty[d.path] and d.state == "ready" then
+		M.mark_deleted(v, d.path)
+	else
+		v.doc:set({ path = d.path, state = "gone", absolute = d.absolute })
+	end
+end
+
 local function reread(v: View, path: string, conflict: boolean?)
 	local w = v.w
 	local mine = v.opening
@@ -737,12 +749,22 @@ local function reread(v: View, path: string, conflict: boolean?)
 		if mine ~= v.opening or not d or d.path ~= path then
 			return
 		end
-		local meta = w.meta[path]
-		if not conflict and meta and meta.hash and meta.hash == f.hash and d.state == "ready" then
+		-- Fork: compared per view. w.meta is shared, so the first view to
+		-- reread would make a second view of the file look current.
+		if not conflict and d.hash and d.hash == f.hash and d.state == "ready" then
 			return
 		end
+		if d.image and d.hash and f.hash then
+			repainted[`{w.key}\0{path}`] = true
+		end
 		show(v, path, f, mine, conflict)
-	end, function() end)
+	end, function(err: any)
+		local d = v.doc:peek()
+		local gone = string.find(message(err), "file not found", 1, true) ~= nil
+		if gone and mine == v.opening and d and d.path == path and not d.deleted and d.state ~= "gone" then
+			removed(v, d)
+		end
+	end)
 end
 
 function M.save(v: View, path: string, text: string)
@@ -762,6 +784,7 @@ function M.save(v: View, path: string, text: string)
 					next_doc.deleted = nil
 					next_doc.state = "ready"
 					next_doc.text = text
+					next_doc.hash = f.hash
 					v.doc:set(next_doc)
 				end
 				M.save(v, path, text)
@@ -801,6 +824,7 @@ function M.save(v: View, path: string, text: string)
 				if d and d.path == path and d.state == "ready" then
 					local next_doc = table.clone(d)
 					next_doc.text = text
+					next_doc.hash = r.hash
 					next_doc.size = r.size or #text
 					next_doc.conflict = nil
 					o.doc:set(next_doc)
@@ -869,11 +893,7 @@ function M.apply(w: Workspace, frame: api.Frame, defer_flush: boolean?)
 						if reread_seen and reread_seen[v] then
 							reread_seen[v][d.path] = nil
 						end
-						if w.dirty[d.path] and d.state == "ready" then
-							M.mark_deleted(v, d.path)
-						else
-							v.doc:set({ path = d.path, state = "gone", absolute = d.absolute })
-						end
+						removed(v, d)
 					elseif (c.kind == "modified" or c.kind == "created" or c.kind == "renamed") and c.path == d.path and not w.saving[d.path] then
 						local seen = reread_seen
 						if not seen then
@@ -947,6 +967,24 @@ function M.watch(w: Workspace): () -> ()
 	return function()
 		api.unwatch(w.key)
 	end
+end
+
+-- Fork: keeps the view's open file current while it's one outside the folder.
+function M.follow_outside(v: View)
+	local path = ui.computed(function(): string?
+		local d = v.doc:get()
+		return if d and string.sub(d.path, 1, 1) == "/" then d.path else nil
+	end)
+	ui.effect(function()
+		local p = path:get()
+		if not p then
+			return
+		end
+		api.follow_file(v.w.key, p)
+		ui.on_cleanup(function()
+			api.unfollow_file(v.w.key, p)
+		end)
+	end)
 end
 
 function M.place_found(w: Workspace, found: { { path: string, dir: boolean } })

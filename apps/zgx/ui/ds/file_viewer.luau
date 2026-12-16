@@ -33,6 +33,7 @@ export type Doc = {
 	absolute: string?,
 	-- Fork: only looked at, not typed into (a file outside the folder).
 	readonly: boolean?,
+	hash: string?,
 	conflict: boolean?,
 	deleted: boolean?,
 }

@@ -13,6 +13,8 @@ use zgx_script::{ScriptHost, Shared, Value};
 use crate::engine::{self, rpc};
 
 mod fork_artwork;
+#[cfg(target_os = "macos")]
+mod fork_outside;
 mod fork_paths;
 
 const KEPT: usize = 256;
@@ -68,6 +70,8 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
     let f = files.clone();
     host.function("files.frames", move |arg| f.frames_since(&arg));
     fork_paths::install(host); // fork: files/fork_paths.rs
+    #[cfg(target_os = "macos")]
+    fork_outside::install(host, &files); // fork: files/fork_outside.rs
     if !files.started.get() {
         files.started.set(true);
         let f = files.clone();

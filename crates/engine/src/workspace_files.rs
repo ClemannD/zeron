@@ -1074,7 +1074,13 @@ fn is_internal_temp_wire_path(path: &str) -> bool {
         .is_some_and(|name| name.starts_with(".zeron-save-") && name.ends_with(".tmp"))
 }
 
+/// Whether `root` has more directories than `MAX_WATCH_DIRS`. The limit is
+/// for inotify, which needs one watch per directory. FSEvents and
+/// ReadDirectoryChangesW cover a whole tree with one, so it doesn't apply.
 fn exceeds_watch_budget(root: &Path) -> bool {
+    if cfg!(any(target_os = "macos", windows)) {
+        return false;
+    }
     let mut queue = std::collections::VecDeque::from([root.to_path_buf()]);
     let mut seen = 0usize;
     while let Some(directory) = queue.pop_front() {
@@ -3577,6 +3583,41 @@ mod tests {
         assert!(batch.changes.iter().any(|change| change.path == "busy.txt"));
         assert!(!producer.is_finished());
         producer.await.unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn watch_streams_changes_in_a_tree_over_the_inotify_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let canonical = std::fs::canonicalize(root.path()).unwrap();
+        for i in 0..=MAX_WATCH_DIRS {
+            std::fs::create_dir_all(canonical.join(format!("node_modules/d{i}"))).unwrap();
+        }
+        let path = canonical.join("notes.md");
+        std::fs::write(&path, b"before").unwrap();
+        let watch = CheckoutWatch::start(
+            "checkout".into(),
+            canonical.clone(),
+            exceeds_watch_budget(&canonical),
+            CancellationToken::new(),
+        );
+        let mut subscription = watch.subscribe(Weak::<WorkspaceFilesInner>::new());
+        assert!(subscription.recv().await.unwrap().resync_required);
+
+        std::fs::write(&path, b"after").unwrap();
+        let heard = async {
+            while let Some(batch) = subscription.recv().await {
+                if batch.changes.iter().any(|change| change.path == "notes.md") {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(
+            tokio::time::timeout(Duration::from_secs(10), heard)
+                .await
+                .expect("the change was never published")
+        );
     }
 
     #[tokio::test]
