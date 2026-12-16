@@ -1,3 +1,4 @@
+use zgx::input::{InputEvent, PointerButton};
 use zgx_script::{ScriptHost, Value, testing::TestApp};
 
 #[test]
@@ -116,4 +117,49 @@ fn composer_dictation_transitions_keep_the_editors_draft_and_selection() {
             assert!(bounds.width > 0. && bounds.height > 0.);
         }
     }
+}
+
+#[test]
+fn a_drag_across_the_question_selects_its_words() {
+    let path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui/composer_fixture.luau");
+    let mut app = TestApp::new(|runtime| ScriptHost::new(runtime, path));
+    app.ui.scene.borrow_mut().resize(700., 600.);
+    app.frames(30);
+    app.click("role:textbox");
+    app.host
+        .set_state(
+            "test_composer_question",
+            Value::from_json(
+                r#"{"text":"Choose a branch","options":[{"value":"main","label":"Main"}]}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    app.frames(40);
+    let words = app.bounds("~\"Choose a branch\"[1]");
+    let y = words.y + words.height / 2.;
+    let (from, to) = (words.x + 1., words.x + words.width - 1.);
+    app.ui.dispatch(InputEvent::PointerMove { x: from, y });
+    app.frame();
+    app.ui.dispatch(InputEvent::PointerDown {
+        x: from,
+        y,
+        button: PointerButton::Primary,
+    });
+    for step in 1..=8 {
+        app.ui.dispatch(InputEvent::PointerMove {
+            x: from + (to - from) * step as f32 / 8.,
+            y,
+        });
+        app.frame();
+    }
+    app.ui.dispatch(InputEvent::PointerUp {
+        x: to,
+        y,
+        button: PointerButton::Primary,
+    });
+    app.frames(5);
+    assert_eq!(app.ui.selected_text(), "Choose a branch");
+    assert_eq!(app.error(), None);
 }

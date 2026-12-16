@@ -183,7 +183,7 @@ M.Question = ui.component(function(props: QuestionProps): Node
 		ui.column {
 			pb = "$space.2",
 			gap = "$zeron.space.hair",
-			ui.text {
+			SelectionMenu { w_full = true, ui.text {
 				q.text,
 				literal = true,
 				wrap = true,
@@ -191,7 +191,7 @@ M.Question = ui.component(function(props: QuestionProps): Node
 				line_height = "$font.line.lg",
 				weight = "$font.weight.medium",
 				color = "$text.primary",
-			},
+			} },
 			if q.multi
 				then ui.text { locale.t("ds.composer_ask.multi"), text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary" }
 				else nil,
