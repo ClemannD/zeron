@@ -19,6 +19,7 @@ local SHORTCUT = "shell.dictate"
 
 search.index(M.ID, ui.t("settings.voice.title"), ui.t("settings.voice.terms"), {
 	{ key = "dictation", title = ui.t("settings.voice.dictation.label") },
+	{ key = "click", title = ui.t("settings.voice.click.label") },
 	{ key = "microphone", title = ui.t("settings.voice.microphone") },
 	{ key = "shortcut", title = ui.t("settings.voice.shortcut.label") },
 	{ key = "model", title = ui.t("settings.voice.model.title") },
@@ -332,10 +333,27 @@ function M.view(): Node
 						elseif not installed:get() then
 							return ui.t("settings.voice.dictation.needs_download", { total = weight(size:get()) }):get()
 						end
-						return ui.t("settings.voice.dictation.description"):get()
+						return ui.t(if prefs.dictation_click:get() then "settings.voice.dictation.description_click" else "settings.voice.dictation.description"):get()
 					end,
 					control = ds.Switch { value = on, label = ui.t("settings.voice.dictation.label"), on_change = flip },
 				}),
+				search.anchor(
+					"click",
+					ui.div {
+						w_full = true,
+						opacity = function()
+							return if on:get() then 1 else "$zeron.disabled"
+						end,
+						disabled = function()
+							return not on:get()
+						end,
+						ds.Settings.Row {
+							label = ui.t("settings.voice.click.label"),
+							description = ui.t("settings.voice.click.description"),
+							control = ds.Switch { value = prefs.dictation_click, label = ui.t("settings.voice.click.label") },
+						},
+					}
+				),
 				search.anchor(
 					"microphone",
 					ui.div {
@@ -354,7 +372,9 @@ function M.view(): Node
 				),
 				row("shortcut", {
 					label = ui.t("settings.voice.shortcut.label"),
-					description = ui.t("settings.voice.shortcut.description"),
+					description = function(): string
+						return ui.t(if prefs.dictation_click:get() then "settings.voice.shortcut.description_click" else "settings.voice.shortcut.description"):get()
+					end,
 					control = Shortcut.Recorder {
 						value = function(): string
 							return keys.combo(SHORTCUT)

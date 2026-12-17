@@ -6,6 +6,7 @@ local M = {}
 
 M.send_with = ui.persist("settings_send_with", "enter")
 M.dictation = ui.persist("settings_dictation", false)
+M.dictation_click = ui.persist("settings_dictation_click", false)
 M.dictation_input = ui.persist("settings_dictation_input", "system")
 M.dictation_model = ui.persist("settings_dictation_model", "")
 M.dictation_keep = ui.persist("settings_dictation_keep", 300)

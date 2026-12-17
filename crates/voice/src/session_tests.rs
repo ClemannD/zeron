@@ -281,17 +281,19 @@ fn ready_model_waits_for_stop_and_transcribes_only_once() {
 }
 
 #[test]
-fn audio_buffer_still_caps_recording_at_sixty_seconds() {
-    let audio = Audio::with_capacity(0);
-    let rate = 8_000;
-    append(
-        &vec![0.25_f32; rate as usize * MAX_SECONDS + 1],
-        1,
-        rate,
-        &audio,
-    );
-    assert_eq!(audio.samples.lock().unwrap().len(), rate as usize * 60);
+fn audio_buffer_caps_recording_at_the_model_limit() {
+    let most = 8_000 * DEFAULT_MAX_SECONDS as usize;
+    let audio = Audio::with_capacity(most);
+    append(&vec![0.25_f32; most + 1], 1, &audio);
+    assert_eq!(audio.samples.lock().unwrap().len(), most);
     assert!(audio.full.load(Ordering::Acquire));
+}
+
+#[test]
+fn each_model_has_its_own_recording_limit() {
+    assert_eq!(max_seconds(Path::new("models/parakeet-ultra-q8")), 600);
+    assert_eq!(max_seconds(Path::new("models/cohere-transcribe-q5")), 60);
+    assert_eq!(max_seconds(Path::new("models/unknown")), 60);
 }
 
 struct Microphone {
@@ -300,11 +302,11 @@ struct Microphone {
 }
 impl Microphone {
     fn open(buffers: Receiver<Vec<f32>>) -> Self {
-        let audio = Arc::new(Audio::with_capacity(16_000 * MAX_SECONDS));
+        let audio = Arc::new(Audio::with_capacity(16_000 * DEFAULT_MAX_SECONDS as usize));
         let a = audio.clone();
         let feed = std::thread::spawn(move || {
             for buffer in buffers {
-                append(&buffer, 1, 16_000, &a);
+                append(&buffer, 1, &a);
             }
         });
         Self {

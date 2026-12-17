@@ -237,6 +237,7 @@ impl Service {
             .as_str()
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
+        let limit = zeron_voice::max_seconds(&dir);
         self.slow = zeron_voice::model_for(&dir).is_some_and(|m| m.cpu_slow)
             && cfg!(not(target_os = "macos"));
         match (self.access)() {
@@ -247,7 +248,7 @@ impl Service {
         self.listening = None;
         self.clear_levels();
         self.serial += 1;
-        self.state = json!({"phase":"starting", "serial":self.serial, "hold":args["hold"], "target":args["target"]});
+        self.state = json!({"phase":"starting", "serial":self.serial, "hold":args["hold"], "target":args["target"], "limit":limit});
         if self.asking.is_some() {
             self.state["asking"] = json!(true);
         }
@@ -766,6 +767,7 @@ mod tests {
         let started = s.start(&json!({})).unwrap();
         assert_eq!(started["phase"], "starting");
         assert_eq!(started["asking"], true);
+        assert_eq!(started["limit"], 600);
         let asked_at = Instant::now();
         while opened.get() == 0 && asked_at.elapsed() < Duration::from_secs(5) {
             s.poll();

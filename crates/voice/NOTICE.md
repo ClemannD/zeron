@@ -47,7 +47,7 @@ the `transcribe-cpp` / `transcribe-cpp-sys` crates, built from source and linked
 Metal on macOS; the CPU (x86-64 with AVX2, or arm64) on Linux and Windows. Capture: cpal 0.17.3 (Apache-2.0).
 Sample-rate conversion: rubato 0.16.2 (MIT), its anti-aliasing FFT resampler, from the device's rate to 16 kHz.
 
-Both are offline models: Zeron records at most 60 seconds and decodes once on Stop. Model weights are an
+Both are offline models: Zeron records at most `max_seconds` (`models.json`; 60 seconds when unset) and decodes once on Stop. Model weights are an
 optional download, never bundled. No cloud provider, Apple Speech or engine-host audio transport is used.
 
 ## Test clips

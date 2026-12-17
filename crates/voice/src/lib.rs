@@ -13,7 +13,13 @@ use std::{
 
 mod resample;
 
-pub const MAX_SECONDS: usize = 60;
+const DEFAULT_MAX_SECONDS: u64 = 60;
+fn default_max_seconds() -> u64 {
+    DEFAULT_MAX_SECONDS
+}
+pub fn max_seconds(dir: &Path) -> u64 {
+    model_for(dir).map_or(DEFAULT_MAX_SECONDS, |m| m.max_seconds)
+}
 #[derive(serde::Deserialize, Clone)]
 pub struct Artifact {
     pub name: String,
@@ -40,6 +46,8 @@ pub struct Manifest {
     pub marks: Vec<String>,
     #[serde(default)]
     pub memory: u64,
+    #[serde(default = "default_max_seconds")]
+    pub max_seconds: u64,
     #[serde(default)]
     pub cpu_slow: bool,
 }
@@ -210,6 +218,7 @@ async fn cancelled(cancel: &AtomicBool) {
 pub struct Recognizer {
     session: transcribe_cpp::Session,
     language: Option<(transcribe_cpp::LangIdSession, Vec<String>, Vec<String>)>,
+    max_seconds: u64,
 }
 impl Recognizer {
     pub fn load(dir: &Path) -> Result<Self> {
@@ -244,7 +253,11 @@ impl Recognizer {
         AT_EXIT.call_once(|| unsafe {
             atexit(release_at_exit);
         });
-        Ok(Self { session, language })
+        Ok(Self {
+            session,
+            language,
+            max_seconds: m.max_seconds,
+        })
     }
     pub fn transcribe(&mut self, samples: Vec<f32>, rate: u32) -> Result<String> {
         self.transcribe_until(samples, rate, &Cancel::new())
@@ -262,8 +275,8 @@ impl Recognizer {
         if !(8_000..=192_000).contains(&rate) {
             bail!("Unsupported microphone sample rate")
         }
-        if samples.len() > rate as usize * MAX_SECONDS {
-            bail!("Recording exceeds one minute")
+        if samples.len() as u64 > u64::from(rate) * self.max_seconds {
+            bail!("Recording is too long for this speech model")
         }
         if samples.len() < rate as usize / 5 || samples.iter().all(|s| s.abs() < SILENT) {
             return Ok(String::new());
@@ -331,6 +344,7 @@ const SILENT: f32 = 0.0001;
 
 struct Audio {
     samples: Mutex<Vec<f32>>,
+    most: usize,
     failed: AtomicBool,
     full: AtomicBool,
     heard: AtomicBool,
@@ -339,6 +353,7 @@ impl Audio {
     fn with_capacity(capacity: usize) -> Self {
         Self {
             samples: Mutex::new(Vec::with_capacity(capacity)),
+            most: capacity,
             failed: AtomicBool::new(false),
             full: AtomicBool::new(false),
             heard: AtomicBool::new(false),
@@ -365,13 +380,13 @@ where
         level.fetch_max(rms.to_bits(), Ordering::Relaxed);
     }
 }
-fn append<T: cpal::Sample>(data: &[T], channels: usize, rate: u32, a: &Audio)
+fn append<T: cpal::Sample>(data: &[T], channels: usize, a: &Audio)
 where
     f32: cpal::FromSample<T>,
 {
     if let Ok(mut samples) = a.samples.try_lock() {
         for frame in data.chunks_exact(channels) {
-            if samples.len() >= rate as usize * MAX_SECONDS {
+            if samples.len() >= a.most {
                 a.full.store(true, Ordering::Release);
                 break;
             }
@@ -453,18 +468,18 @@ pub struct Capture {
     rate: u32,
 }
 impl Capture {
-    pub fn start(id: Option<&str>, level: Arc<AtomicU32>) -> Result<Self> {
+    pub fn start(id: Option<&str>, level: Arc<AtomicU32>, max_seconds: u64) -> Result<Self> {
         let opened = OPENED.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some((_, device)) = opened.filter(|(was, _)| Some(was.as_str()) == id)
             && let Ok(config) = device.default_input_config()
-            && let Ok(capture) = Self::open(&device, config, level.clone())
+            && let Ok(capture) = Self::open(&device, config, level.clone(), max_seconds)
         {
             return Ok(capture);
         }
         *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let (device, chosen) = input_device(id).context("No microphone available")?;
         let config = device.default_input_config()?;
-        let capture = Self::open(&device, config, level)?;
+        let capture = Self::open(&device, config, level, max_seconds)?;
         if let (Some(id), true) = (id, chosen) {
             *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some((id.into(), device));
         }
@@ -474,10 +489,11 @@ impl Capture {
         device: &cpal::Device,
         config: cpal::SupportedStreamConfig,
         level: Arc<AtomicU32>,
+        max_seconds: u64,
     ) -> Result<Self> {
         let rate = config.sample_rate();
         let channels = config.channels() as usize;
-        let audio = Arc::new(Audio::with_capacity(rate as usize * MAX_SECONDS));
+        let audio = Arc::new(Audio::with_capacity(rate as usize * max_seconds as usize));
         let a = audio.clone();
         let e = audio.clone();
         let err = move |_| e.failed.store(true, Ordering::Release);
@@ -487,7 +503,7 @@ impl Capture {
                     &config.config(),
                     move |d: &[$sample], _| {
                         meter(d, channels, &level);
-                        append(d, channels, rate, &a)
+                        append(d, channels, &a)
                     },
                     err,
                     None,
@@ -587,11 +603,12 @@ fn record<C: Recording>(
     if !job.stop.load(Ordering::Acquire) {
         let _ = job.events.try_send(Event::Listening);
     }
+    let limit = max_seconds(&job.dir);
     let started = Instant::now();
     while !job.stop.load(Ordering::Acquire)
         && !job.cancel.is_cancelled()
         && !capture.ended()
-        && started.elapsed().as_secs() < MAX_SECONDS as u64
+        && started.elapsed().as_secs() < limit
     {
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -797,7 +814,13 @@ impl Session {
                     rx,
                     &KEEP_MS,
                     &RUNNING,
-                    |job| Capture::start(job.device.as_deref(), job.level.clone()),
+                    |job| {
+                        Capture::start(
+                            job.device.as_deref(),
+                            job.level.clone(),
+                            max_seconds(&job.dir),
+                        )
+                    },
                     |dir| Recognizer::load(dir),
                 )
             });
@@ -942,12 +965,12 @@ mod tests {
         where
             f32: cpal::FromSample<T>,
         {
-            let audio = Audio::with_capacity(0);
+            let audio = Audio::with_capacity(16_000);
             let input: Vec<T> = [-0.5_f32, 0.5, 0.25, 0.75, 0.0, 0.0]
                 .into_iter()
                 .map(|s| s.to_sample::<T>())
                 .collect();
-            append(&input, 2, 16_000, &audio);
+            append(&input, 2, &audio);
             assert_eq!(*audio.samples.lock().unwrap(), vec![0.0, 0.5, 0.0]);
             let level = AtomicU32::new(0);
             meter(&input, 2, &level);
