@@ -196,8 +196,11 @@ local TAP = 300
 local starting, held, since = false, false, 0
 local from_shortcut = ui.state("dictation_shortcut_held", false)
 local chord_key: string? = nil
-local function chord_part(e: any): boolean
-	return chord_key ~= nil and type(e.key) == "string" and string.lower(e.key) == chord_key
+local function chord_part(key: any): boolean
+	return chord_key ~= nil and type(key) == "string" and string.lower(key) == chord_key
+end
+local function clicks(): boolean
+	return prefs.dictation_click:peek()
 end
 local function finish()
 	held = false
@@ -205,7 +208,7 @@ local function finish()
 	if starting or M.active:peek() then
 		local tap = ui.now() - since < TAP
 		op(if tap then "cancel" else "stop")
-		if tap and not M.state:peek().asking then toast.show { title = ui.t("chat.dictation.hold_hint"):get() } end
+		if tap and not clicks() and not M.state:peek().asking then toast.show { title = ui.t("chat.dictation.hold_hint"):get() } end
 	end
 end
 local function start(combo: string?, target: string?)
@@ -213,11 +216,12 @@ local function start(combo: string?, target: string?)
 	if starting or M.active:peek() then return end
 	starting, held, since = true, true, ui.now()
 	local chord = combo ~= nil and string.find(combo, "+", 1, true) ~= nil
-	from_shortcut:set(chord)
-	chord_key = if chord then string.lower(string.match(combo :: string, "([^+]+)$") or "") else nil
+	local tracked = chord or (clicks() and combo ~= nil)
+	from_shortcut:set(tracked)
+	chord_key = if tracked then string.lower(string.match(combo :: string, "([^+]+)$") or "") else nil
 	local device = prefs.dictation_input:peek()
 	local function ask(model: string, spare: boolean)
-		ui.call("dictation.call", { op = "start", device = if device == "system" then nil else device, model = model, hold = combo, target = target }):after(function(r: any)
+		ui.call("dictation.call", { op = "start", device = if device == "system" then nil else device, model = model, hold = if clicks() then nil else combo, target = target }):after(function(r: any)
 			starting = false
 			M.begin(r.serial, target)
 			if not held then op(if ui.now() - since < TAP then "cancel" else "stop") end
@@ -240,6 +244,16 @@ local function start(combo: string?, target: string?)
 	end
 	ask(prefs.dictation_model:peek(), false)
 end
+local function toggle(combo: string?, target: string?)
+	if not (starting or M.active:peek()) then start(combo, target) return end
+	local el = if pending then pending.binding.editor:peek() else nil
+	finish()
+	if el then el:focus() end
+	if combo then
+		from_shortcut:set(true)
+		chord_key = string.lower(string.match(combo, "([^+]+)$") or "")
+	end
+end
 local held_keys = ui.modifiers
 ui.effect(function()
 	if not from_shortcut:get() then return end
@@ -250,28 +264,45 @@ ui.effect(function()
 	if (string.find(combo, "cmd+", 1, true) and not cmd)
 		or (string.find(combo, "ctrl+", 1, true) and not ctrl)
 		or (string.find(combo, "alt+", 1, true) and not alt)
-		or (string.find(combo, "shift+", 1, true) and not shift) then finish() end
+		or (string.find(combo, "shift+", 1, true) and not shift) then
+		if clicks() then from_shortcut:set(false) else finish() end
+	end
 end)
 local command = keys.get("shell.dictate") :: any
 ui.command {
 	id = command.id, title = keys.title(command), menu = command.menu, key = keys.key(command.id),
-	run = function() start(keys.combo(command.id)) end,
+	run = function()
+		local combo = keys.combo(command.id)
+		if not clicks() then start(combo) return end
+		if not from_shortcut:peek() then toggle(combo) end
+	end,
 }
 local function press(target: string): DsDictation.Press
 	local released = -1000
+	local armed = false
 	return {
-		on_press = function() start(nil, target) end,
-		on_release = function() released = ui.now(); finish() end,
+		on_press = function() if not clicks() then start(nil, target) end end,
+		on_release = function() if not clicks() then released = ui.now(); finish() end end,
 		on_key = function(e: any): boolean
 			if e.key == "Escape" then M.cancel(); return true end
-			if e.key == "Enter" or e.key == "Space" then if not e["repeat"] then start(e.key, target) end; return true end
+			if e.key == "Enter" or e.key == "Space" then
+				if not e["repeat"] then
+					if clicks() then armed = true else start(e.key, target) end
+				end
+				return true
+			end
 			return false
 		end,
-		on_key_up = function(e: any): boolean
-			if e.key == "Enter" or e.key == "Space" then finish(); return true end
+		on_key_up = function(key: string): boolean
+			if key == "Enter" or key == "Space" then
+				if not clicks() then finish() elseif armed then toggle(nil, target) end
+				armed = false
+				return true
+			end
 			return false
 		end,
 		on_click = function()
+			if clicks() then toggle(nil, target) return end
 			if ui.now() - released < 100 then return end
 			if M.active:peek() then op("stop") else start(nil, target) end
 		end,
@@ -279,10 +310,19 @@ local function press(target: string): DsDictation.Press
 end
 local function Mic(target: string): Node
 	local p = press(target)
+	local mine = active_for(target)
+	local recording = ui.computed(function(): boolean
+		local phase = M.state:get().phase
+		return prefs.dictation_click:get() and mine:get() and (phase == "starting" or phase == "listening")
+	end)
 	return Button {
-		id = "dictation-microphone", label = ui.t("chat.dictation.hold"), tone = "ghost", shape = "pill", size = "sm", icon = true,
+		id = "dictation-microphone", label = function(): string
+			if not prefs.dictation_click:get() then return ui.t("chat.dictation.hold"):get() end
+			return ui.t(if recording:get() then "ds.composer.stop_dictating" else "ds.composer.dictate"):get()
+		end,
+		tone = "ghost", shape = "pill", size = "sm", icon = true,
 		on_press = p.on_press, on_release = p.on_release, on_key = p.on_key, on_key_up = p.on_key_up, on_click = p.on_click,
-		Icon { name = "microphone", size = 18 },
+		ui.show(recording, ui.div { w = 10, h = 10, rounded = ui.raw(3, "the stop glyph's corner"), bg = "$accent" }, Icon { name = "microphone", size = 18 }),
 	}
 end
 
@@ -303,6 +343,7 @@ function M.bind(value: any, key: () -> string, blocked: () -> boolean, id: strin
 		mic = function(): Node return Mic(id) end,
 		press = press(id),
 		levels = M.levels, phase = M.phase,
+		limit = function(): number? return M.state:get().limit end,
 		status = function(): string
 			local p = M.state:get().phase
 			return ui.t(if p == "finalizing" or p == "late" then "chat.dictation.transcribing" elseif p == "starting" then "chat.dictation.starting" else "ds.composer.listening"):get()
@@ -310,22 +351,25 @@ function M.bind(value: any, key: () -> string, blocked: () -> boolean, id: strin
 		cancel = M.cancel,
 		on_change = function() if pending and not valid(pending) then M.cancel() end end,
 		on_caret = function() if pending and not valid(pending) then M.cancel() end end,
-		on_blur = function() if not send_pressed and pending then M.cancel() end end,
+		on_blur = function() if not clicks() and not send_pressed and pending then M.cancel() end end,
 		on_send_press = function()
 			send_pressed = true
 			ui.after(0, function() send_pressed = false end)
 		end,
 		on_key = function(e: any): boolean
-			if not chord_part(e) then return false end
+			if not chord_part(e.key) then return false end
 			if e["repeat"] then return true end
 			chord_key = nil
 			return false
 		end,
-		on_key_up = function(e: any): boolean
-			if chord_part(e) then chord_key = nil end
+		on_key_up = function(key: string): boolean
+			if chord_part(key) then
+				chord_key = nil
+				if clicks() then from_shortcut:set(false) end
+			end
 			local hold = M.state:peek().hold
-			if not (pending and hold) or type(e.key) ~= "string" then return false end
-			if string.lower(e.key) ~= string.lower(string.match(hold, "([^+]+)$") or hold) then return false end
+			if not (pending and hold) then return false end
+			if string.lower(key) ~= string.lower(string.match(hold, "([^+]+)$") or hold) then return false end
 			finish()
 			return true
 		end,
@@ -352,7 +396,7 @@ function M.bind(value: any, key: () -> string, blocked: () -> boolean, id: strin
 		if pending and pending.binding == own and (no or not valid(pending)) then M.cancel() end
 	end)
 	ui.effect(function()
-		if ui.window.active:get() == false and pending then M.cancel() end
+		if ui.window.active:get() == false and pending and not clicks() then M.cancel() end
 	end)
 	ui.on_cleanup(function()
 		local at = table.find(bindings, own)

@@ -2403,11 +2403,13 @@
       "dictation": {
         "label": "听写",
         "description": "按住麦克风说话,松开即可。发送前可以编辑文字。",
-        "needs_download": "开启后将下载 {total} 的语音模型。"
+        "needs_download": "开启后将下载 {total} 的语音模型。",
+        "description_click": "点按麦克风开始说话,再次点按即可完成。发送前可以编辑文字。"
       },
       "shortcut": {
         "label": "快捷键",
-        "description": "按住说话,松开转写。"
+        "description": "按住说话,松开转写。",
+        "description_click": "按一次开始,再按一次转写。"
       },
       "clean": {
         "label": "省略口头停顿",
@@ -2469,6 +2471,10 @@
         "uk": "乌克兰语",
         "vi": "越南语",
         "zh": "中文"
+      },
+      "click": {
+        "label": "点按开始和停止",
+        "description": "点按麦克风或按一次快捷键开始,再按一次转写,无需一直按住。"
       }
     },
     "mcp": {
@@ -2861,7 +2867,7 @@
         "shell_close": "关闭",
         "shell_reload": "重新启动 Zeron",
         "shell_reload_interface": "重新加载界面",
-        "shell_dictate": "按住听写",
+        "shell_dictate": "听写",
         "shell_focus_composer": "聚焦输入框"
       },
       "group": {

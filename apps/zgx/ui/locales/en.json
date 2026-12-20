@@ -2402,11 +2402,13 @@
       "dictation": {
         "label": "Dictation",
         "description": "Hold the microphone, speak, and let go. You edit the words before sending.",
-        "needs_download": "Turning this on downloads a {total} speech model."
+        "needs_download": "Turning this on downloads a {total} speech model.",
+        "description_click": "Click the microphone, speak, and click again to finish. You edit the words before sending."
       },
       "shortcut": {
         "label": "Shortcut",
-        "description": "Hold to talk, release to transcribe."
+        "description": "Hold to talk, release to transcribe.",
+        "description_click": "Press to start, press again to transcribe."
       },
       "clean": {
         "label": "Leave out hesitations",
@@ -2468,6 +2470,10 @@
         "uk": "Ukrainian",
         "vi": "Vietnamese",
         "zh": "Chinese"
+      },
+      "click": {
+        "label": "Click to start and stop",
+        "description": "Click the microphone or press the shortcut once to start and again to transcribe, instead of holding it down."
       }
     },
     "mcp": {
@@ -2860,7 +2866,7 @@
         "shell_close": "Close",
         "shell_reload": "Reload Zeron",
         "shell_reload_interface": "Reload interface",
-        "shell_dictate": "Hold to dictate",
+        "shell_dictate": "Dictate",
         "shell_focus_composer": "Focus composer"
       },
       "group": {

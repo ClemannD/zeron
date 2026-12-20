@@ -1482,6 +1482,9 @@ return ui.component(function(props: Props): Node
 			end
 		end)
 	end
+	local function voice_limit(): number
+		return (spoken and spoken.limit and spoken.limit()) or VOICE_LIMIT
+	end
 	local function clock(): string
 		local s = voice_seconds:get()
 		return `{s // 60}:{string.format("%02d", s % 60)}`
@@ -1538,7 +1541,7 @@ return ui.component(function(props: Props): Node
 						font = "$font.mono",
 						text_size = "$font.size.xs",
 						color = function()
-							return if VOICE_LIMIT - voice_seconds:get() <= VOICE_WARN then "$warning" else "$text.secondary"
+							return if voice_limit() - voice_seconds:get() <= VOICE_WARN then "$warning" else "$text.secondary"
 						end,
 					},
 				}

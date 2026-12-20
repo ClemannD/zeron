@@ -281,6 +281,152 @@ fn dictation_stops_when_the_microphone_is_released_outside_it() {
     assert!(a.wait_until(|_| ops(&heard, "cancel") + ops(&heard, "stop") >= 1), "release outside stops capture");
     assert_eq!(a.error(), None);
 }
+const CLICK: &str = "screens/settings/prefs.luau::settings_dictation_click";
+const MIC: &str = "#dictation-microphone";
+fn clicking() -> (TestApp, Heard) {
+    let (mut a, heard) = at("dictation_fixture.luau", ultra());
+    a.host.set_state(CLICK, Value::Bool(true)).unwrap();
+    a.type_text("role:textbox \"Message\"", "draft ");
+    a.frames(3);
+    (a, heard)
+}
+fn past_a_double_click() {
+    std::thread::sleep(std::time::Duration::from_millis(350));
+}
+fn finals(a: &mut TestApp) {
+    a.host
+        .shared("dictation", Value::Nil)
+        .set(Value::from_json(r#"{"phase":"final", "serial":1, "text":"hello"}"#).unwrap());
+    a.frames(5);
+    assert_eq!(a.error(), None);
+}
+#[test]
+fn dictation_by_click_records_after_release_until_the_next_click() {
+    let (mut a, heard) = clicking();
+    a.click(MIC);
+    assert!(a.wait_until(|_| ops(&heard, "start") == 1));
+    past_a_double_click();
+    a.frames(5);
+    assert_eq!(ops(&heard, "stop") + ops(&heard, "cancel"), 0, "letting go keeps recording");
+    assert!(a.find("role:button \"Stop dictating\"").is_some(), "{}", a.tree());
+    a.click(MIC);
+    assert!(a.wait_until(|_| ops(&heard, "stop") == 1));
+    assert_eq!(ops(&heard, "cancel"), 0);
+    finals(&mut a);
+    assert_eq!(state(&a, "dictation_draft"), "draft hello");
+    assert_eq!(state(&a, "dictation_sent"), "");
+    assert!(a.ui.focused_editor().is_some(), "the draft is ready to edit");
+    assert!(a.find("role:button \"Dictate\"").is_some(), "{}", a.tree());
+}
+#[test]
+fn dictation_by_click_keeps_the_words_when_focus_moves() {
+    let (mut a, heard) = clicking();
+    a.click(MIC);
+    assert!(a.wait_until(|_| ops(&heard, "start") == 1));
+    past_a_double_click();
+    a.click("role:button \"Model\"");
+    a.frames(3);
+    assert_eq!(ops(&heard, "cancel"), 0);
+    a.keys("Escape");
+    a.frames(3);
+    a.click(MIC);
+    assert!(a.wait_until(|_| ops(&heard, "stop") == 1));
+    finals(&mut a);
+    assert_eq!(state(&a, "dictation_draft"), "draft hello");
+}
+#[test]
+fn dictation_by_click_shortcut_toggles_once_a_press() {
+    let (mut a, heard) = clicking();
+    let (key, chord) = zgx_script::driver::parse_keys("cmd+d").unwrap();
+    let press = |a: &mut TestApp| {
+        zgx::input::set_held_modifiers(&a.ui.runtime, chord);
+        a.frames(2);
+        for _ in 0..4 {
+            assert!(a.host.run_command("shell.dictate"));
+            a.frames(2);
+        }
+    };
+    press(&mut a);
+    assert!(a.wait_until(|_| ops(&heard, "start") == 1));
+    past_a_double_click();
+    assert!(a.host.run_command("shell.dictate"));
+    a.frames(3);
+    assert_eq!(ops(&heard, "stop") + ops(&heard, "cancel"), 0, "a held key is one press");
+    a.ui.dispatch(zgx::input::InputEvent::KeyUp { key, modifiers: chord });
+    a.frames(2);
+    press(&mut a);
+    assert!(a.wait_until(|_| ops(&heard, "stop") == 1));
+    assert_eq!(ops(&heard, "start"), 1);
+    zgx::input::set_held_modifiers(&a.ui.runtime, zgx::input::Modifiers::default());
+    a.frames(3);
+    finals(&mut a);
+    assert_eq!(state(&a, "dictation_draft"), "draft hello");
+    press(&mut a);
+    assert!(a.wait_until(|_| ops(&heard, "start") == 2));
+    zgx::input::set_held_modifiers(&a.ui.runtime, zgx::input::Modifiers::default());
+    past_a_double_click();
+    a.frames(3);
+    assert_eq!(ops(&heard, "stop"), 1, "letting go keeps recording");
+    assert_eq!(a.error(), None);
+}
+#[test]
+fn dictation_by_click_works_from_the_keyboard() {
+    for name in ["Enter", "Space"] {
+        let (mut a, heard) = clicking();
+        let (key, modifiers) = zgx_script::driver::parse_keys(name).unwrap();
+        let press = |a: &mut TestApp| {
+            for repeat in [false, true, true] {
+                a.ui.dispatch(zgx::input::InputEvent::KeyDown { key: key.clone(), modifiers, repeat });
+                a.frames(2);
+            }
+            a.ui.dispatch(zgx::input::InputEvent::KeyUp { key: key.clone(), modifiers });
+            a.frames(2);
+        };
+        let mic = a.find(MIC).unwrap();
+        a.ui.input.focus(&a.ui.scene, Some(mic));
+        a.frames(2);
+        press(&mut a);
+        assert!(a.wait_until(|_| ops(&heard, "start") == 1), "{name}");
+        past_a_double_click();
+        a.ui.input.focus(&a.ui.scene, Some(mic));
+        a.frames(2);
+        assert_eq!(ops(&heard, "stop") + ops(&heard, "cancel"), 0, "{name}");
+        press(&mut a);
+        assert!(a.wait_until(|_| ops(&heard, "stop") == 1), "{name}");
+        finals(&mut a);
+        assert_eq!(state(&a, "dictation_draft"), "draft hello", "{name}");
+    }
+}
+#[test]
+fn dictation_held_by_a_key_without_modifiers_stops_as_it_comes_up() {
+    let (mut a, heard) = at("dictation_fixture.luau", ultra());
+    a.host
+        .set_state("screens/shell/keys.luau::shell_keymap", Value::from_json(r#"{"shell.dictate":"F5"}"#).unwrap())
+        .unwrap();
+    a.click("role:textbox \"Message\"");
+    a.frames(2);
+    assert!(a.host.run_command("shell.dictate"));
+    assert!(a.wait_until(|_| ops(&heard, "start") == 1));
+    past_a_double_click();
+    let (key, modifiers) = zgx_script::driver::parse_keys("F5").unwrap();
+    a.ui.dispatch(zgx::input::InputEvent::KeyUp { key, modifiers });
+    assert!(a.wait_until(|_| ops(&heard, "stop") == 1));
+    assert_eq!(a.error(), None);
+}
+#[test]
+fn voice_page_switches_between_holding_and_clicking() {
+    let (mut a, heard) = at("voice_fixture.luau", ultra());
+    assert!(a.wait_until(|_| ops(&heard, "status") >= 1));
+    a.host.set_state(DICTATION_ON, Value::Bool(true)).unwrap();
+    a.frames(5);
+    assert!(a.tree().contains("Hold to talk, release to transcribe."), "{}", a.tree());
+    a.click("role:switch \"Click to start and stop\"");
+    a.frames(5);
+    assert_eq!(flag(&a, CLICK), Some(true));
+    assert!(a.tree().contains("Press to start, press again to transcribe."), "{}", a.tree());
+    assert!(a.tree().contains("click again to finish"), "{}", a.tree());
+    assert_eq!(a.error(), None);
+}
 #[test]
 fn voice_page_downloads_the_default_model_on_first_turning_on_and_removes_it() {
     let installed: Rc<RefCell<Vec<String>>> = Rc::default();

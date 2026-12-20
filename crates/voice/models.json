@@ -15,6 +15,7 @@
       }
     ],
     "memory": 1150000000,
+    "max_seconds": 600,
     "marks": ["nvidia", "moondream"]
   },
   {
