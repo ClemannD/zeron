@@ -18,9 +18,9 @@
 //! Kept in its own file so plugins/mod.rs carries only the hooks.
 
 use serde_json::json;
-use zgx_script::{ScriptHost, Value};
+use zgx_script::Value;
 
-use super::{Bridge, grants, json_value, value_json};
+use super::{Bridge, Own, json_value, value_json};
 
 /// The plugins this bridge serves, by id, and the ops each may ask.
 const ALLOWED: &[(&str, &[&str])] = &[
@@ -36,22 +36,15 @@ fn allowed(id: &str) -> bool {
     ops(id).is_some()
 }
 
-/// The action open to plugin `id`'s sandbox (`expose_own`'s part).
-pub(super) fn expose_own(host: &ScriptHost, id: &str) {
-    if allowed(id) {
-        host.expose_action(format!("plugin.{id}.fork_card"), Some(grants::own(id)));
-    }
-}
-
 impl Bridge {
-    /// The action itself (`expose`'s part), for an allowed plugin.
-    pub(super) fn expose_fork(&self, id: &str) {
-        if !allowed(id) {
+    /// Serves `plugin.<id>.fork_card` (from `expose`), for an allowed plugin.
+    pub(super) fn expose_fork(&self, own: Own) {
+        if !allowed(own.id) {
             return;
         }
         let me = std::rc::Rc::downgrade(&self.me());
-        let plugin = id.to_string();
-        self.host.async_action(format!("plugin.{id}.fork_card"), move |asked: Value| {
+        let plugin = own.id.to_string();
+        own.async_action("fork_card", move |asked: Value| {
             let (me, plugin) = (me.clone(), plugin.clone());
             async move {
                 let asked = value_json(&asked);

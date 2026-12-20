@@ -82,8 +82,8 @@ fork's traffic to WorkOS.
   `clemann-session-card` (`apps/zgx/plugins-fork/`), calls the plugin API
   lacks: `apps/zgx/src/plugins/fork_bridge.rs`, `apps/zgx/ui/screens/panel/fork_terminal.luau`
   and `crates/engine/src/rpc/fork_session_card.rs`. Upstream files carry only
-  hooks: `mod fork_bridge;`, one line each in `expose_own` and `expose` in
-  `apps/zgx/src/plugins/mod.rs`, a `fork_terminal` branch in
+  hooks: `mod fork_bridge;` and one `self.expose_fork(own)` line in
+  `Bridge::expose` in `apps/zgx/src/plugins/mod.rs`, a `fork_terminal` branch in
   `apps/zgx/ui/screens/plugins/init.luau`, and in `crates/engine/src/rpc.rs`
   `mod fork_session_card;`, a `forwardable` check and a dispatch before the
   main `match`. Keep them on upstream merges.
