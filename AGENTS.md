@@ -54,6 +54,12 @@ fork's traffic to WorkOS.
   symlink, while other local `.agents/` and `.claude/` state stays ignored.
   Preserve this layout and both skill exceptions if an upstream merge
   touches `.gitignore`.
+- **Put extra git worktrees in `~/.zeron/worktrees/zeron/<name>`**, next to
+  the ones Zeron creates for chats. Never put them under `target/` (`cargo
+  clean` deletes it), `/tmp`, `/private/tmp`, `$TMPDIR` or an agent scratchpad
+  (the folder disappears while git keeps the entry), or inside the checkout.
+  Remove a worktree you created with `git worktree remove <path>` once its
+  branch is merged and it has no uncommitted changes. Never use `--force`.
 - **Don't push to `main` expecting CI to deploy.** `.github/workflows/deploy.yml`
   is upstream's and targets upstream's configs. It stays inert while the fork
   has no `CLOUDFLARE_API_TOKEN` secret. Don't add one.
@@ -87,6 +93,24 @@ fork's traffic to WorkOS.
   `apps/zgx/ui/screens/plugins/init.luau`, and in `crates/engine/src/rpc.rs`
   `mod fork_session_card;`, a `forwardable` check and a dispatch before the
   main `match`. Keep them on upstream merges.
+- **The worktrees plugin** (`clemann-worktrees`) uses the same bridge (its ops
+  in `fork_bridge.rs`). Its engine calls (`ForkListWorktrees`,
+  `ForkRemoveWorktree`, `ForkPruneWorktrees`, `ForkDiskStatus`) are in
+  `crates/engine/src/rpc/fork_worktrees.rs` and are routed through
+  `fork_session_card.rs`, so `rpc.rs` adds only `mod fork_worktrees;`. Removal
+  never passes `--force` and keeps any branch the default branch doesn't
+  contain. Keep those rules if you change it: nothing may delete uncommitted
+  work or unpushed commits, and automatic removal must also skip ignored
+  files that exist only in that worktree and anything used in the last day.
+- **Worktree builds share the main checkout's `target/`.**
+  `scripts/fork-share-cargo-target.sh` writes
+  `~/.zeron/worktrees/zeron/.cargo/config.toml`, which points root-workspace
+  builds in every worktree there at `~/Code/_utils/zeron/target`. Builds take
+  turns on its lock. Never run `cargo clean` in a worktree: it empties the
+  shared folder. `apps/zgx/.cargo/config.toml` pins zgx to its own `target`
+  (the two workspaces' C flags differ); keep its `[build]` lines on upstream
+  merges. `install-fork-macos.sh` builds into the main checkout's two target
+  folders from any worktree, one install at a time.
 - **Desktop customisations are zgx plugins, not fork patches.** The GPUI app
   (`crates/ui`) is gone upstream. Don't re-fork the interface; build features
   as plugins (`apps/zgx/docs/plugins.md`). The pre-reset fork, with its

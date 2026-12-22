@@ -1,3 +1,10 @@
 [env]
 LUAU_CXXFLAGS = "-DNDEBUG"
 CFLAGS_aarch64_apple_darwin = "-DMI_ARENA_SLICE_SHIFT=14 -DMI_ENABLE_LARGE_PAGES=0"
+
+# Fork: zgx keeps its own target folder even in a worktree whose parent
+# folder's Cargo config shares the root workspace's (scripts/fork-share-cargo-target.sh).
+# The two workspaces set different C flags, and one shared folder would
+# rebuild their common C dependencies each time you switch between them.
+[build]
+target-dir = "target"

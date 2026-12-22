@@ -1,6 +1,7 @@
 mod agent_gate;
 mod device_stats;
 mod fork_session_card; // fork: the session card plugin's calls
+mod fork_worktrees; // fork: the worktrees plugin's calls (routed by fork_session_card)
 mod remote_plugins;
 mod voice_chat;
 mod voice_remote;

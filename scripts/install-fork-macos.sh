@@ -70,15 +70,38 @@ export ZERON_FORK_BUILD="${ZERON_FORK_BUILD:-}"
 export ZERON_FORK_UPDATE_TOKEN="${ZERON_FORK_UPDATE_TOKEN:-}"
 export ZERON_FORK_EDGE_URL="$FORK_EDGE" ZERON_FORK_CLIENT_ID="$FORK_CLIENT"
 
+# Build output. A linked worktree builds into its main checkout's target
+# folders, one per Cargo workspace, so each worktree doesn't hold its own
+# copy of every dependency (see AGENTS.md).
+MAIN_ROOT="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
+ENGINE_TARGET_DIR="${CARGO_TARGET_DIR:-$MAIN_ROOT/target}"
+ZGX_TARGET_DIR="${ZGX_TARGET_DIR:-$MAIN_ROOT/apps/zgx/target}"
+
+# Another worktree's install could replace a binary between this one's build
+# and its copy into the bundle, so one install runs at a time per target.
+LOCK="$ENGINE_TARGET_DIR/.fork-install.lock"
+mkdir -p "$ENGINE_TARGET_DIR"
+until mkdir "$LOCK" 2>/dev/null; do
+  holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if { [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; } ||
+     { [[ -z "$holder" ]] && [[ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; }; then
+    rm -rf "$LOCK"
+    continue
+  fi
+  echo "waiting for another install building in $ENGINE_TARGET_DIR (pid ${holder:-unknown})" >&2
+  sleep 5
+done
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+
 # The engine, built as releases build it (no Luau asserts).
-(cd "$ROOT" && LUAU_CXXFLAGS=-DNDEBUG cargo build --release -p zeron --bin zeron-engine)
-ENGINE_BIN="$ROOT/target/release/zeron-engine"
+(cd "$ROOT" && LUAU_CXXFLAGS=-DNDEBUG cargo build --release -p zeron --bin zeron-engine --target-dir "$ENGINE_TARGET_DIR")
+ENGINE_BIN="$ENGINE_TARGET_DIR/release/zeron-engine"
 
 # The interface: apps/zgx is a workspace of its own. Built from its folder so
 # its .cargo/config.toml (LUAU_CXXFLAGS among others) applies. The `beta`
 # feature is what makes it Zeron.app (production endpoints, the bundle's
 # engine); ZERON_BETA_VERSION only sets the version it reports.
-ZGX_TARGET_DIR="${ZGX_TARGET_DIR:-$ROOT/apps/zgx/target}"
 (cd "$ROOT/apps/zgx" && \
   ZERON_BETA_VERSION="$APP_VERSION" \
   cargo build --release --features beta --target-dir "$ZGX_TARGET_DIR")

@@ -7,6 +7,7 @@ fork used to carry as patches to the old GPUI app.
 | --- | --- | --- |
 | `clemann-usage-cards` | Plan usage cards at the foot of the sidebar for the device the chat in front runs on (`zeron.usage { device }`); needs the plugin, same version, allowed on that device too | 0.3.15.25+ to hide switched-off providers |
 | `clemann-session-card` | The floating session card: device, project, branch `+N −M`, and the project's npm scripts, pinnable to the card | Yes: it calls `plugin.clemann-session-card.fork_card` |
+| `clemann-worktrees` | A Worktrees page in the sidebar: each worktree's size, branch, PR and chats, and whether removing its folder would lose work. Removes a folder after asking; removes finished worktrees by itself (or only notifies, if switched off) and warns when free disk space is low | Yes: it calls `plugin.clemann-worktrees.fork_card` (engine: `crates/engine/src/rpc/fork_worktrees.rs`) |
 
 The session card's bridge is `apps/zgx/src/plugins/fork_bridge.rs` (served
 to that plugin id only), `apps/zgx/ui/screens/panel/fork_terminal.luau` (the
@@ -22,6 +23,7 @@ from a link, and paste:
 
 - `https://github.com/ClemannD/zeron/tree/main/apps/zgx/plugins-fork/clemann-usage-cards`
 - `https://github.com/ClemannD/zeron/tree/main/apps/zgx/plugins-fork/clemann-session-card`
+- `https://github.com/ClemannD/zeron/tree/main/apps/zgx/plugins-fork/clemann-worktrees`
 
 Allow it on that Mac when it asks. Zeron then offers updates from the same
 link (Settings → Plugins, or `update_plugin`) whenever the version here is

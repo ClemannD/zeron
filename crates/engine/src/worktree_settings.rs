@@ -143,8 +143,10 @@ fn validate_directory(value: &str) -> Result<PathBuf, EngineError> {
     }
     #[cfg(windows)]
     crate::repos::validate_windows_worktree_path(&path.to_string_lossy())?;
+    refuse_cache_directory(&path)?;
     std::fs::create_dir_all(&path)?;
     let path = std::fs::canonicalize(path)?;
+    refuse_cache_directory(&path)?;
     #[cfg(windows)]
     crate::repos::validate_windows_worktree_path(&path.to_string_lossy())?;
     if path.components().any(|part| {
@@ -160,6 +162,23 @@ fn validate_directory(value: &str) -> Result<PathBuf, EngineError> {
         .prefix(".zeron-write-check-")
         .tempfile_in(&path)?;
     Ok(path)
+}
+
+/// Refuses folders inside a directory tagged per https://bford.info/cachedir/.
+/// Cargo tags every `target/`, so `cargo clean` would delete worktrees placed there.
+fn refuse_cache_directory(path: &Path) -> Result<(), EngineError> {
+    const SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
+    let cache = path.ancestors().find(|dir| {
+        std::fs::read_to_string(dir.join("CACHEDIR.TAG"))
+            .is_ok_and(|tag| tag.starts_with(SIGNATURE))
+    });
+    match cache {
+        Some(cache) => Err(EngineError::Other(format!(
+            "{} is a build or cache folder that tools may delete. Choose a folder outside it.",
+            cache.display()
+        ))),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -237,6 +256,25 @@ mod tests {
             );
             assert_eq!(prefs.status(), original);
         }
+        let target = tmp.path().join("repo").join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(
+            target.join("CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55\n# cargo\n",
+        )
+        .unwrap();
+        for path in [target.clone(), target.join("worktrees")] {
+            assert!(
+                prefs.set(custom(&path)).await.is_err(),
+                "reject {}",
+                path.display()
+            );
+            assert_eq!(prefs.status(), original);
+        }
+        assert!(
+            !target.join("worktrees").exists(),
+            "refused before creating the folder"
+        );
         std::fs::create_dir(tmp.path().join("worktree-settings.json")).unwrap();
         assert!(prefs.set(custom(&tmp.path().join("valid"))).await.is_err());
         assert_eq!(prefs.status(), original);

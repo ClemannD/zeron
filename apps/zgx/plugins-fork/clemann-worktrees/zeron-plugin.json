@@ -1,0 +1,51 @@
+{
+  "description": "Chat worktrees with their sizes, safe removal once their work is merged, and a warning when the disk runs low.",
+  "entry": "init.luau",
+  "id": "clemann-worktrees",
+  "name": "Worktrees",
+  "permissions": [
+    "pages.add",
+    "notifications"
+  ],
+  "settings": [
+    {
+      "default": true,
+      "description": "A notification when a worktree's work is merged, its chats are archived and nothing in it would be lost. Used when automatic removal is off.",
+      "id": "offer",
+      "kind": "switch",
+      "label": "Tell me when worktrees can be removed",
+      "section": "Finished worktrees"
+    },
+    {
+      "default": true,
+      "description": "Every 15 minutes while Zeron is open, remove those worktrees' folders once they've been idle for a day. Worktrees with ignored files that exist nowhere else are kept, as is any branch with commits the default branch lacks.",
+      "id": "auto_remove",
+      "kind": "switch",
+      "label": "Remove them automatically",
+      "section": "Finished worktrees"
+    },
+    {
+      "default": 50,
+      "description": "Checked every 5 minutes on the disk that holds worktrees and your home folder. 0 turns the warning off.",
+      "id": "low_disk_gb",
+      "kind": "number",
+      "label": "Warn when free space is below",
+      "max": 1000,
+      "min": 0,
+      "section": "Disk space",
+      "step": 5,
+      "unit": "GB"
+    }
+  ],
+  "signature": {
+    "files": {
+      "README.md": "4d4a0e8b2ad2318734e46ce56bac1c3cea13e5fb537e716877ac3272ca64235b",
+      "init.luau": "bdf954028f4d1c5e2edb37f9fab204e8ff928cb32cc366f23a2d6e0ed7192962",
+      "locales/en.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+      "zeron.luau": "66b8049da842b0dcd38bedd461c74ae3aa0863249032a1246a4086fea44d6185"
+    },
+    "key": "w0vfh6Iek1CbDMkK4sdEZByoJCG0wPAnlHxiTcbh260",
+    "sig": "jaLB6RispzBqpZDHW5KIq96KOFSVhpyuOZgsZSbDGBQnn35H6uHhp_axcjalSszcn1Q6J4uJlQ_nc3ofdPkyCQ"
+  },
+  "version": "0.1.0"
+}

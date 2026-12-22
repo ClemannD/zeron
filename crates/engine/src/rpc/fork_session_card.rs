@@ -30,7 +30,7 @@ const MAX_PACKAGE_BYTES: u64 = 1024 * 1024;
 
 /// Ours to forward to the chat's device (`RunProjectAction` already is).
 pub(super) fn forwardable(method: &str) -> bool {
-    method == SESSION_CARD
+    method == SESSION_CARD || super::fork_worktrees::handles(method)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -48,6 +48,7 @@ impl EngineRpc {
     ) -> Option<Result<RpcReply, RpcError>> {
         match method {
             SESSION_CARD => Some(self.session_card(params).await),
+            m if super::fork_worktrees::handles(m) => Some(self.fork_worktrees(m, params).await),
             methods::RUN_PROJECT_ACTION
                 if params["actionId"].as_str().is_some_and(|id| id.starts_with(NPM_PREFIX)) =>
             {
