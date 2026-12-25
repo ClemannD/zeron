@@ -12,6 +12,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   update:
+    # Fork: no scheduled runs here; the SDK pin comes with upstream merges.
+    if: github.event_name != 'schedule' || github.repository != 'ClemannD/zeron'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

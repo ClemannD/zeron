@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   plan:
+    # Fork: no nightly run here; pushes to main run the suites their changes need.
+    if: github.event_name != 'schedule' || github.repository != 'ClemannD/zeron'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -165,7 +167,7 @@ jobs:
   result:
     name: Full CI result
     needs: [plan, admit, linux-core, cursor, edge, installer, voice, windows, macos, ios, android, zgx]
-    if: always()
+    if: always() && (github.event_name != 'schedule' || github.repository != 'ClemannD/zeron')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
