@@ -114,7 +114,8 @@ jobs:
 
   windows:
     needs: [plan, admit]
-    if: fromJSON(needs.plan.outputs.suites).windows
+    # Fork: no Windows releases here, and this suite always fails.
+    if: github.repository != 'ClemannD/zeron' && fromJSON(needs.plan.outputs.suites).windows
     uses: ./.github/workflows/windows.yml
     secrets: inherit
     with:

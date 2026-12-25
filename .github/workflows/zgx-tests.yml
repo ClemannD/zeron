@@ -18,6 +18,8 @@ env:
 
 jobs:
   zgx-macos:
+    # Fork: hosted macOS runners keep dropping this job or never start it.
+    if: github.repository != 'ClemannD/zeron'
     runs-on: macos-latest
     environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
     timeout-minutes: 120
