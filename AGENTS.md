@@ -116,9 +116,10 @@ fork's traffic to WorkOS.
   `crates/engine/src/workspace_files.rs` returns false on macOS and Windows
   (the 8,000-directory limit left large projects with a 120-second refresh);
   `apps/zgx/src/files/fork_outside.rs` watches open files outside the chat's
-  folder, with a `mod` and an `install` line in `apps/zgx/src/files.rs`; and
-  in `apps/zgx/ui/screens/files/workspace.luau`, `reread` compares `doc.hash`
-  (per view), not the shared `w.meta` hash.
+  folder, with a `mod` and an `install` line in `apps/zgx/src/files.rs` and a
+  `Workspace.follow_outside(v)` line in `apps/zgx/ui/screens/files/init.luau`;
+  and in `apps/zgx/ui/screens/files/workspace.luau`, `reread` compares
+  `doc.hash` (per view), not the shared `w.meta` hash.
 - **Desktop customisations are zgx plugins, not fork patches.** The GPUI app
   (`crates/ui`) is gone upstream. Don't re-fork the interface; build features
   as plugins (`apps/zgx/docs/plugins.md`). The pre-reset fork, with its

@@ -243,11 +243,16 @@ end
 stub.unwatch = function(key: string)
 	note(`unwatch:{key}`)
 end
-stub.follow_file = function(_key: string, path: string)
+-- These go on to the real calls: a test host has no such action, like the app
+-- on Linux and Windows.
+local follow_file, unfollow_file = api.follow_file, api.unfollow_file
+stub.follow_file = function(key: string, path: string)
 	note(`follow:{path}`)
+	follow_file(key, path)
 end
-stub.unfollow_file = function(_key: string, path: string)
+stub.unfollow_file = function(key: string, path: string)
 	note(`unfollow:{path}`)
+	unfollow_file(key, path)
 end
 
 local sequence = 0
