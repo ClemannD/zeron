@@ -185,6 +185,7 @@ local function folder(w: Workspace, v: View, props: Props, here: () -> Where?): 
 		end
 	end)
 	ui.on_cleanup(Workspace.watch(w))
+	Workspace.follow_outside(v) -- fork: files outside the folder
 	ui.after(0, function()
 		if not w.listed then
 			Workspace.load(w, "")

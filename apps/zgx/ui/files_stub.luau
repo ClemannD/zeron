@@ -168,9 +168,10 @@ stub.read = function(target: api.Target, path: string): any
 		return settle(nil, "file not found")
 	end
 	if string.find(path, "%.png$") then
-		return settle({ checkout = "c1", path = path, hash = hash(text), size = #text, encoding = "binary", truncated = false, here = false })
+		return settle({ checkout = "c1", path = path, hash = hash(text), size = #text, encoding = "binary", truncated = false, here = string.sub(text, 1, 4) == "here" })
 	end
-	return settle({ checkout = "c1", path = path, text = text, hash = hash(text), size = #text, encoding = "utf8", line_ending = "lf", truncated = false, here = true })
+	local readonly = if string.sub(path, 1, 1) == "/" then "outsideWorkspace" else nil
+	return settle({ checkout = "c1", path = path, text = text, hash = hash(text), size = #text, encoding = "utf8", line_ending = "lf", readonly = readonly, truncated = false, here = true })
 end
 stub.image = function(_target: api.Target, path: string, checkout: string): any
 	note(`image:{path}@{checkout}`)
@@ -241,6 +242,17 @@ stub.watch = function(key: string, _target: api.Target): any
 end
 stub.unwatch = function(key: string)
 	note(`unwatch:{key}`)
+end
+-- These go on to the real calls: a test host has no such action, like the app
+-- on Linux and Windows.
+local follow_file, unfollow_file = api.follow_file, api.unfollow_file
+stub.follow_file = function(key: string, path: string)
+	note(`follow:{path}`)
+	follow_file(key, path)
+end
+stub.unfollow_file = function(key: string, path: string)
+	note(`unfollow:{path}`)
+	unfollow_file(key, path)
 end
 
 local sequence = 0
@@ -320,6 +332,90 @@ ui.command {
 		disk["long.txt"] = "changed elsewhere\n" .. disk["long.txt"]
 		revs["long.txt"] = (revs["long.txt"] or 1) + 1
 		tell({ { kind = "modified", path = "long.txt" } })
+	end,
+}
+local function show_file(path: string)
+	local w = Workspace.get("here:/proj", { chat = "chat-1", root = "/proj" }, "proj")
+	Workspace.view(w, "pane:here:/proj").active:set(path)
+end
+local function rewrite(path: string, text: string)
+	disk[path] = text
+	tell({ { kind = "modified", path = path } })
+end
+ui.command {
+	id = "open_notes",
+	title = "Open notes.md",
+	run = function()
+		show_file("notes.md")
+	end,
+}
+ui.command {
+	id = "notes_rewritten",
+	title = "notes.md changed on disk",
+	run = function()
+		rewrite("notes.md", "# Notes rewritten\n")
+	end,
+}
+ui.command {
+	id = "open_outside",
+	title = "Open a file outside the folder",
+	run = function()
+		disk["/plans/plan.md"] = "# First plan\n"
+		show_file("/plans/plan.md")
+	end,
+}
+ui.command {
+	id = "outside_rewritten",
+	title = "The file outside the folder changed",
+	run = function()
+		rewrite("/plans/plan.md", "# Second plan\n")
+	end,
+}
+ui.command {
+	id = "outside_removed",
+	title = "The file outside the folder is deleted; its watch reports a change",
+	run = function()
+		disk["/plans/plan.md"] = nil
+		tell({ { kind = "modified", path = "/plans/plan.md" } })
+	end,
+}
+local tabs = ui.state("test_files_tabs", "")
+ui.command {
+	id = "notes_in_tabs",
+	title = "Open notes.md in three more tabs",
+	run = function()
+		local w = Workspace.get("here:/proj", { chat = "chat-1", root = "/proj" }, "proj")
+		for i = 1, 3 do
+			Workspace.open(Workspace.view(w, `tab-{i}`), "notes.md")
+		end
+	end,
+}
+ui.command {
+	id = "say_tabs",
+	title = "Say what each tab holds",
+	run = function()
+		local w = Workspace.get("here:/proj", { chat = "chat-1", root = "/proj" }, "proj")
+		local out = {}
+		for i = 1, 3 do
+			local d = Workspace.view(w, `tab-{i}`).doc:peek()
+			table.insert(out, if d then d.text or d.state else "none")
+		end
+		tabs:set(table.concat(out, "|"))
+	end,
+}
+ui.command {
+	id = "disk_shot",
+	title = "shot.png made, on this device",
+	run = function()
+		disk["shot.png"] = "here-png"
+		tell({ { kind = "created", path = "shot.png" } })
+	end,
+}
+ui.command {
+	id = "shot_rewritten",
+	title = "shot.png changed on disk",
+	run = function()
+		rewrite("shot.png", "here-png-2")
 	end,
 }
 ui.command {

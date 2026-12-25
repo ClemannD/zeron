@@ -111,6 +111,15 @@ fork's traffic to WorkOS.
   (the two workspaces' C flags differ); keep its `[build]` lines on upstream
   merges. `install-fork-macos.sh` builds into the main checkout's two target
   folders from any worktree, one install at a time.
+- **Files open in the panel update when they change on disk.** Keep these on
+  upstream merges: `exceeds_watch_budget` in
+  `crates/engine/src/workspace_files.rs` returns false on macOS and Windows
+  (the 8,000-directory limit left large projects with a 120-second refresh);
+  `apps/zgx/src/files/fork_outside.rs` watches open files outside the chat's
+  folder, with a `mod` and an `install` line in `apps/zgx/src/files.rs` and a
+  `Workspace.follow_outside(v)` line in `apps/zgx/ui/screens/files/init.luau`;
+  and in `apps/zgx/ui/screens/files/workspace.luau`, `reread` compares
+  `doc.hash` (per view), not the shared `w.meta` hash.
 - **Desktop customisations are zgx plugins, not fork patches.** The GPUI app
   (`crates/ui`) is gone upstream. Don't re-fork the interface; build features
   as plugins (`apps/zgx/docs/plugins.md`). The pre-reset fork, with its

@@ -106,4 +106,15 @@ function M.unwatch(key: string)
 	ui.invoke("files.unwatch", key)
 end
 
+-- Fork: a file outside the folder. Its changes arrive as `files.events`
+-- frames with its absolute path (src/files/fork_outside.rs). Only macOS has
+-- these actions, and invoking a missing one raises, hence the pcall.
+function M.follow_file(key: string, path: string)
+	pcall(ui.invoke, "fork.follow_file", { key = key, path = path })
+end
+
+function M.unfollow_file(key: string, path: string)
+	pcall(ui.invoke, "fork.unfollow_file", { key = key, path = path })
+end
+
 return M
