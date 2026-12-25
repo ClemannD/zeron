@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   engine-integration:
+    # Fork: no scheduled runs here; dispatch it after an upstream merge.
+    if: github.event_name != 'schedule' || github.repository != 'ClemannD/zeron'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -21,6 +23,8 @@ jobs:
         run: cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-fast -p zeron-engine --tests
 
   crates:
+    # Fork: no scheduled runs here; dispatch it after an upstream merge.
+    if: github.event_name != 'schedule' || github.repository != 'ClemannD/zeron'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   core-tests:
+    # Fork: no scheduled runs here; dispatch it by hand.
+    if: github.event_name != 'schedule' || github.repository != 'ClemannD/zeron'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
