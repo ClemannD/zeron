@@ -38,6 +38,10 @@ PY
 )"
 { IFS= read -r NOTARY_KEY_PATH; IFS= read -r NOTARY_KEY_ID; IFS= read -r NOTARY_ISSUER_ID; } <<< "$APPLE_VALUES"
 
+if [[ "$ACTION" == publish ]]; then
+  PUBLISHED="$(python3 scripts/fork-release-check.py preflight)"
+fi
+
 # Allocate even failed build numbers: a release number is never reused.
 ZERON_FORK_BUILD="$(python3 - "${BUILD_NUMBER:-}" "$HOME/.zeron-selfhost/macos-build-number" <<'PY'
 import fcntl, pathlib, sys
@@ -126,25 +130,7 @@ pathlib.Path(manifest).write_text(json.dumps(data, indent=2) + '\n')
 print('Private release ready:', version)
 PY
 if [[ "$ACTION" == publish ]]; then
-  # Refuse publication if local-only clients cannot use this credential.
-  # Never follow redirects with a credential or print it on failure.
-  python3 - "$HOME/.zeron-selfhost/macos-update-token" <<'PY'
-import pathlib, sys, urllib.error, urllib.request
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-token = pathlib.Path(sys.argv[1]).read_text().strip()
-request = urllib.request.Request('https://zeron.clemann.app/fork-updates/manifest.json',
-    headers={'X-Zeron-Update-Token': token, 'User-Agent': 'zeron-release/1'})
-try:
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
-        if response.status != 200:
-            raise SystemExit('Private update credential check failed')
-except urllib.error.HTTPError as error:
-    # The first release may not have a manifest yet. Auth is checked before R2.
-    if error.code != 404:
-        raise SystemExit(f'Private update credential check failed (HTTP {error.code}); configure the edge before publishing')
-PY
+  python3 scripts/fork-release-check.py unchanged "$PUBLISHED"
   cd "$ROOT/edge"
   # The public RELEASES binding is deliberately never used for fork artifacts.
   for artifact in "$TARBALL" "$ZIP"; do
@@ -153,6 +139,7 @@ PY
   done
   npx wrangler r2 object put zeron-private-releases/manifest.json \
     --file "$OUT/manifest.json" --content-type application/json --remote -c wrangler.clemann.jsonc
+  python3 "$ROOT/scripts/fork-release-check.py" verify "$OUT/manifest.json"
   echo "Published private Mac release $VERSION"
 else
   echo "Artifacts: $ZIP and $TARBALL"

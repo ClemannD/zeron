@@ -102,6 +102,33 @@ original behavior.
 development build with automatic updates disabled. The release script builds
 only; it does not replace the running app on this home Mac.
 
+### Checks around publishing
+
+`publish` compares the release with the live feed (`scripts/fork-release-check.py`).
+`build` makes none of these requests.
+
+- **Before allocating a build number**, it reads the published manifest and
+  stops unless HEAD contains that manifest's commit, listing the commits the
+  release would drop. It also stops if the manifest has no valid commit or the
+  commit isn't in the local repository; fetch the branch that contains it. If
+  the published build had uncommitted edits, it warns that ancestry can't show
+  whether HEAD includes them. The first release has no manifest to compare.
+- **Before uploading**, it reads the manifest again and stops if it changed
+  during the build.
+- **After uploading**, it checks that the feed serves the new manifest and that
+  an anonymous request gets a 401 or 403. A failure here means the upload
+  already happened, so inspect the remote state before retrying.
+
+To publish a build that deliberately drops the published commit, such as a
+rollback, set the override to that commit's full SHA from the refusal message:
+
+```sh
+ZERON_FORK_ALLOW_DROPPING_COMMIT=<published commit> scripts/release-fork-macos.sh publish
+```
+
+The script still lists the dropped commits. The override applies only to that
+commit, and the other checks still run.
+
 ## One-time installation on each Mac
 
 Transfer the first notarized ZIP to each Mac, extract it, and replace
