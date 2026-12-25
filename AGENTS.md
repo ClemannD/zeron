@@ -140,7 +140,8 @@ fork's traffic to WorkOS.
 - The shell is zsh, which rejects a command if an unquoted glob matches
   nothing. Quote globs: `--include='*.luau'`.
 - Run anything longer than a few minutes in the background, with output to a
-  log file. Wait for the completion notice; don't sleep or poll on the log.
+  log file. If your harness reports when it finishes, wait for that instead of
+  sleeping or polling on the log.
 
 ## Testing the edge
 
