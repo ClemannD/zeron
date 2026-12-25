@@ -79,13 +79,14 @@ publish private artifacts to the public `zeron-releases`/`RELEASES` bucket.
 Keep the signed app in `target/package/`; publishing does not install it over
 the running `/Applications/Zeron.app` or interrupt local sessions.
 
-Confirm the script finished publication, record the version from
-`target/package/manifest.json`, and verify the remote manifest matches it
-using authenticated access or a private R2 read with the fork config. Keep
-tokens out of logs. A plain anonymous request to
-`https://zeron.clemann.app/fork-updates/manifest.json` must be refused.
-If upload fails, inspect remote state before retrying; never expose a
-manifest until its referenced artifacts are present.
+`publish` refuses to build unless HEAD contains the commit already published.
+Merge or fetch the commits it names, then rerun. Set
+`ZERON_FORK_ALLOW_DROPPING_COMMIT` only when the user asked for a rollback.
+
+The script prints `Published private Mac release <version>` only after the
+feed serves the new manifest and refuses an anonymous request. Without that
+line, or if upload fails, inspect remote state before retrying; never expose
+a manifest until its referenced artifacts are present. Keep tokens out of logs.
 
 Existing bootstrapped Macs use **Check for Updates…**, then **Restart to
 update** when local work is finished. For a first install, provide the signed
