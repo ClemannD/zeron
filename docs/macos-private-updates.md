@@ -112,9 +112,12 @@ only; it does not replace the running app on this home Mac.
   release would drop. It also stops if the manifest has no valid commit or the
   commit isn't in the local repository; fetch the branch that contains it. If
   the published build had uncommitted edits, it warns that ancestry can't show
-  whether HEAD includes them. The first release has no manifest to compare.
-- **Before uploading**, it reads the manifest again and stops if it changed
-  during the build.
+  whether HEAD includes them. The first release has no manifest to compare. A
+  404 counts as a first release only if the feed refuses an anonymous request,
+  because an edge without the private bucket also returns 404.
+- **Before uploading**, it stops if HEAD moved or the published manifest
+  changed during the build. The new manifest records HEAD after the build, so
+  a moved HEAD could name a commit that wasn't built.
 - **After uploading**, it checks that the feed serves the new manifest and that
   an anonymous request gets a 401 or 403. A failure here means the upload
   already happened, so inspect the remote state before retrying.

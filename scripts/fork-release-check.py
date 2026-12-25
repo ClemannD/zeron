@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Checks scripts/release-fork-macos.sh runs against the private update feed.
 
-  preflight            refuse if HEAD lacks the published commit; print a
-                       fingerprint of the published manifest
-  unchanged PRINT      refuse if the published manifest no longer matches it
+  preflight            refuse if HEAD lacks the published commit; print the
+                       published manifest's SHA-256 and HEAD
+  unchanged STATE      refuse if either differs from preflight's output
   verify MANIFEST      after upload: the feed serves MANIFEST and refuses
                        anonymous requests
 
@@ -72,9 +72,13 @@ def request_feed(token=None):
 def fetch_published(token):
     """Returns the published manifest's bytes, or None before the first release."""
     status, body = request_feed(token)
-    # The edge checks the token before looking up the file, so 404 means the
-    # token was accepted and no manifest exists.
     if status == 404:
+        # The edge also returns 404, with or without a token, when its private
+        # bucket isn't bound. Only a bound bucket refuses anonymous requests.
+        anonymous, _ = request_feed()
+        if anonymous not in (401, 403):
+            raise CheckFailed(f"The feed returned HTTP 404, and HTTP {anonymous} without the token, so this "
+                              "can't tell whether a release is published; check the edge deployment")
         return None
     if status != 200:
         raise CheckFailed(f"Private update credential check failed (HTTP {status}); "
@@ -98,6 +102,13 @@ def fingerprint(body):
 
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace")
+
+
+def head_commit(repo):
+    head = git(repo, "rev-parse", "--verify", "HEAD")
+    if head.returncode:
+        raise CheckFailed(f"git could not read HEAD: {head.stderr.strip()}")
+    return head.stdout.strip()
 
 
 def check_ancestry(manifest, repo, allow_dropping=None):
@@ -133,16 +144,21 @@ def check_ancestry(manifest, repo, allow_dropping=None):
 
 
 def preflight(repo=ROOT):
+    head = head_commit(repo)
     body = fetch_published(read_token())
     if body is None:
         warn("No Mac release is published yet.")
     else:
         check_ancestry(parse_manifest(body), repo, os.environ.get(OVERRIDE))
-    return fingerprint(body)
+    return f"{fingerprint(body)} {head}"
 
 
-def check_unchanged(expected):
-    if fingerprint(fetch_published(read_token())) != expected:
+def check_unchanged(state, repo=ROOT):
+    published, _, head = state.partition(" ")
+    if head_commit(repo) != head:
+        raise CheckFailed(f"HEAD moved from {head} during this build, so the new manifest may name a commit "
+                          "that wasn't built. Nothing was uploaded. Run publish again.")
+    if fingerprint(fetch_published(read_token())) != published:
         raise CheckFailed("The published manifest changed during this build. Nothing was uploaded. "
                           "Run publish again to compare HEAD with the new release.")
 
@@ -172,14 +188,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("preflight")
-    commands.add_parser("unchanged").add_argument("fingerprint")
+    commands.add_parser("unchanged").add_argument("state")
     commands.add_parser("verify").add_argument("manifest")
     args = parser.parse_args()
     try:
         if args.command == "preflight":
             print(preflight())
         elif args.command == "unchanged":
-            check_unchanged(args.fingerprint)
+            check_unchanged(args.state)
         else:
             verify_published(args.manifest)
     except CheckFailed as error:

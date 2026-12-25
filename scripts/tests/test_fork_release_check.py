@@ -153,11 +153,11 @@ class Feed(ReleaseCase):
 
     def test_first_release_passes_both_reads(self):
         with self.stderr():
-            check.check_unchanged(check.preflight(self.repo))
+            check.check_unchanged(check.preflight(self.repo), self.repo)
 
     def test_unchanged_manifest_passes_both_reads(self):
         self.manifest = {"version": "1.0.0.1", "commit": self.base}
-        check.check_unchanged(check.preflight(self.repo))
+        check.check_unchanged(check.preflight(self.repo), self.repo)
 
     def test_manifest_changed_during_the_build_fails(self):
         first = {"version": "1.0.0.1", "commit": self.base}
@@ -168,7 +168,19 @@ class Feed(ReleaseCase):
                 published = check.preflight(self.repo)
                 self.manifest = after
                 with self.assertRaisesRegex(check.CheckFailed, "changed during this build"):
-                    check.check_unchanged(published)
+                    check.check_unchanged(published, self.repo)
+
+    def test_head_moved_during_the_build_fails(self):
+        self.manifest = {"version": "1.0.0.1", "commit": self.base}
+        published = check.preflight(self.repo)
+        self.commit("landed mid-build")
+        with self.assertRaisesRegex(check.CheckFailed, "HEAD moved"):
+            check.check_unchanged(published, self.repo)
+
+    def test_not_found_without_a_token_is_not_a_first_release(self):
+        self.anonymous_status = 404
+        with self.assertRaisesRegex(check.CheckFailed, "check the edge deployment"):
+            check.preflight(self.repo)
 
     def test_preflight_refuses_a_dropped_commit_unless_overridden(self):
         fix = self.side_release()

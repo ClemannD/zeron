@@ -39,7 +39,7 @@ PY
 { IFS= read -r NOTARY_KEY_PATH; IFS= read -r NOTARY_KEY_ID; IFS= read -r NOTARY_ISSUER_ID; } <<< "$APPLE_VALUES"
 
 if [[ "$ACTION" == publish ]]; then
-  PUBLISHED="$(python3 scripts/fork-release-check.py preflight)"
+  PREFLIGHT="$(python3 scripts/fork-release-check.py preflight)"
 fi
 
 # Allocate even failed build numbers: a release number is never reused.
@@ -130,7 +130,7 @@ pathlib.Path(manifest).write_text(json.dumps(data, indent=2) + '\n')
 print('Private release ready:', version)
 PY
 if [[ "$ACTION" == publish ]]; then
-  python3 scripts/fork-release-check.py unchanged "$PUBLISHED"
+  python3 scripts/fork-release-check.py unchanged "$PREFLIGHT"
   cd "$ROOT/edge"
   # The public RELEASES binding is deliberately never used for fork artifacts.
   for artifact in "$TARBALL" "$ZIP"; do
