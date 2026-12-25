@@ -16,7 +16,6 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     env:
-      AC_KEY_PATH: ${{ runner.temp }}/zeron-asc-key.p8
       AC_API_KEY_ID: ${{ secrets.AC_API_KEY_ID }}
       AC_API_ISSUER_ID: ${{ secrets.AC_API_ISSUER_ID }}
     steps:
@@ -28,6 +27,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export AC_KEY_PATH="$RUNNER_TEMP/zeron-asc-key.p8"
+          echo "AC_KEY_PATH=$AC_KEY_PATH" >> "$GITHUB_ENV"
           for name in AC_API_KEY_P8 AC_API_KEY_ID AC_API_ISSUER_ID; do
             if [ -z "${!name:-}" ]; then
               echo "Missing repository secret $name; see docs/ios-testflight.md." >&2
@@ -82,4 +83,4 @@ jobs:
         run: scripts/ios/archive-fork.sh upload
       - name: Remove temporary Apple key
         if: always()
-        run: rm -f "$AC_KEY_PATH"
+        run: rm -f "$RUNNER_TEMP/zeron-asc-key.p8"
