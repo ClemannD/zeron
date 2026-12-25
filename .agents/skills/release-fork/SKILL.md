@@ -27,6 +27,12 @@ need a deploy. Documentation-only changes need no app release.
   `edge/`. For updater changes also exercise the private updater and remote
   peer access tests; details are in `docs/macos-private-updates.md` and source.
   Preserve normal upstream builds and WorkOS paths while testing fork behavior.
+- Check that the release commit has no CI failures that the last `main` run of
+  an earlier commit did not have; step 7 of
+  [update-from-upstream](../update-from-upstream/SKILL.md) has the commands.
+  Report any new one before publishing. If there is no run, or a job left no
+  log or never got a runner, say so instead of counting it as a pass, and
+  don't hold an urgent release for it.
 - Apple credentials live in `~/.zeron-selfhost/apple/zeron-testflight.json`
   (`key_path`, `key_id`, `issuer_id`); the referenced `.p8` and Developer ID
   private key stay outside the repo. Never print keys or bearer tokens.
