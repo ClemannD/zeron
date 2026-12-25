@@ -127,6 +127,21 @@ fork's traffic to WorkOS.
 - **Cloud sessions are off:** there's no `BOAT_API_KEY`, and Stripe billing
   isn't configured.
 
+## Agent shell on this Mac
+
+- `cargo`, `rustc` and `rustup` aren't on `PATH`. Start Rust commands with
+  `export PATH="$HOME/.cargo/bin:$PATH"`.
+- The Zeron app passes its own `ZERON_*` variables to agent shells. Put
+  `unset -m 'ZERON_*';` before a test or build in the same call (it returns 1
+  when nothing matches, so don't use `&&`). Otherwise `ZERON_RELEASES_URL`
+  fails `desktop_checker_reports_a_newer_release_on_demand`. Keep them for
+  commands that talk to the running app. Fork build scripts set their own
+  `ZERON_FORK_*`.
+- The shell is zsh, which rejects a command if an unquoted glob matches
+  nothing. Quote globs: `--include='*.luau'`.
+- Run anything longer than a few minutes in the background, with output to a
+  log file. Wait for the completion notice; don't sleep or poll on the log.
+
 ## Testing the edge
 
 `cd edge && npm run typecheck && npm test` (unit + workerd tiers).
