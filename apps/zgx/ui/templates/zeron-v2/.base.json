@@ -4,7 +4,7 @@
   "screens/chat/composer.luau": "f5e1dbe8337d7c04",
   "screens/chat/lane_tab.luau": "c3f673491e8e21ca",
   "screens/panel/init.luau": "b76d84072b93ded2",
-  "screens/shell/init.luau": "bb7ba0c48445dbe3",
+  "screens/shell/init.luau": "07720474dcd08fe5",
   "screens/shell/page.luau": "250ea8524b593aeb",
   "screens/shell/view.luau": "5ba596189716348f"
 }
